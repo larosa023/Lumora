@@ -100,7 +100,13 @@ impl MonitorHost {
     }
 
     pub fn sensors(&self) -> Vec<Sensor> {
-        self.shared.lock().unwrap().sensors.values().cloned().collect()
+        self.shared
+            .lock()
+            .unwrap()
+            .sensors
+            .values()
+            .cloned()
+            .collect()
     }
 
     pub fn process_pairs(&self) -> Vec<(u32, u32)> {
@@ -211,7 +217,10 @@ impl MonitorHost {
                     (s.tray_icon.clone(), s.units.temp.clone())
                 };
                 let shown = tray_text(&mode, &unit, &sample);
-                let key = shown.as_ref().map(|(t, c)| format!("{t}{c:?}")).unwrap_or_default();
+                let key = shown
+                    .as_ref()
+                    .map(|(t, c)| format!("{t}{c:?}"))
+                    .unwrap_or_default();
                 if key != last_icon {
                     last_icon = key;
                     crate::system::set_tray_icon(&handle, shown);
@@ -253,7 +262,8 @@ impl MonitorHost {
             if self.watching("processes") {
                 let s = sampler.get_or_insert_with(ProcessSampler::new);
                 let rows: Vec<ProcessRow> = s.sample();
-                self.shared.lock().unwrap().pairs = rows.iter().map(|r| (r.pid, r.parent)).collect();
+                self.shared.lock().unwrap().pairs =
+                    rows.iter().map(|r| (r.pid, r.parent)).collect();
                 let _ = handle.emit("lumora://processes", rows);
                 if !self.sleep(Duration::from_millis(2000)) {
                     return;
@@ -292,9 +302,19 @@ impl MonitorHost {
             add(&g.name, "Core clock", g.core_mhz.map(|m| m as f32), "MHz");
             add(&g.name, "Memory clock", g.mem_mhz.map(|m| m as f32), "MHz");
             add(&g.name, "Fan", g.fan.map(|f| f as f32), "%");
-            add(&g.name, "Video memory used", g.vram_used.map(|v| v as f32 / 1_048_576.0), "MB");
+            add(
+                &g.name,
+                "Video memory used",
+                g.vram_used.map(|v| v as f32 / 1_048_576.0),
+                "MB",
+            );
         }
-        add("Memory", "Used", Some(s.memory.used as f32 / 1_073_741_824.0), "GB");
+        add(
+            "Memory",
+            "Used",
+            Some(s.memory.used as f32 / 1_073_741_824.0),
+            "GB",
+        );
         add("Memory", "Load", Some(s.memory.percent), "%");
         if let Some(c) = handle.try_state::<lumora_core::cooling::CoolingManager>() {
             for v in c.views() {
@@ -319,8 +339,18 @@ impl MonitorHost {
             }
         }
         for n in &s.net {
-            add("Network", &format!("{} download", n.name), Some(n.down as f32 / 1_048_576.0), "MB/s");
-            add("Network", &format!("{} upload", n.name), Some(n.up as f32 / 1_048_576.0), "MB/s");
+            add(
+                "Network",
+                &format!("{} download", n.name),
+                Some(n.down as f32 / 1_048_576.0),
+                "MB/s",
+            );
+            add(
+                "Network",
+                &format!("{} upload", n.name),
+                Some(n.up as f32 / 1_048_576.0),
+                "MB/s",
+            );
         }
         let mut sh = self.shared.lock().unwrap();
         let mut seen = HashSet::new();
@@ -355,13 +385,19 @@ fn tray_text(mode: &str, unit: &str, s: &Sample) -> Option<(String, [u8; 3])> {
         }
     };
     match mode {
-        "cpu_temp" => s.cpu.temp.map(|t| (format!("{:.0}", temp(t)), color_for(t, 75.0, 90.0))),
+        "cpu_temp" => s
+            .cpu
+            .temp
+            .map(|t| (format!("{:.0}", temp(t)), color_for(t, 75.0, 90.0))),
         "gpu_temp" => s
             .gpu
             .as_ref()
             .and_then(|g| g.temp)
             .map(|t| (format!("{:.0}", temp(t)), color_for(t, 70.0, 83.0))),
-        "cpu_usage" => Some((format!("{:.0}", s.cpu.usage), color_for(s.cpu.usage, 60.0, 90.0))),
+        "cpu_usage" => Some((
+            format!("{:.0}", s.cpu.usage),
+            color_for(s.cpu.usage, 60.0, 90.0),
+        )),
         _ => None,
     }
 }

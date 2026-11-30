@@ -24,16 +24,27 @@ pub struct TrayItems {
 }
 
 pub fn notify(handle: &AppHandle, title: &str, body: &str) {
-    let _ = handle.notification().builder().title(title).body(body).show();
+    let _ = handle
+        .notification()
+        .builder()
+        .title(title)
+        .body(body)
+        .show();
 }
 
 /// Puts a number on the tray icon, or the logo back (`None`).
 pub fn set_tray_icon(handle: &AppHandle, shown: Option<(String, [u8; 3])>) {
-    let Some(tray) = handle.tray_by_id("lumora") else { return };
+    let Some(tray) = handle.tray_by_id("lumora") else {
+        return;
+    };
     let icon = match shown {
         Some((text, color)) => {
             let n = monitor::tray_icon::SIZE as u32;
-            Some(tauri::image::Image::new_owned(monitor::tray_icon::render(&text, color), n, n))
+            Some(tauri::image::Image::new_owned(
+                monitor::tray_icon::render(&text, color),
+                n,
+                n,
+            ))
         }
         None => handle.default_window_icon().cloned(),
     };
@@ -50,7 +61,9 @@ fn helper_error(e: String) -> String {
 }
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> CmdResult<T> {
-    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| e.to_string())
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 // ---- Live readings ---------------------------------------------------------
@@ -69,21 +82,34 @@ pub struct Snapshot {
 
 #[tauri::command]
 pub fn system_snapshot(host: Host) -> Snapshot {
-    Snapshot { sample: host.latest(), sensors: host.sensors() }
+    Snapshot {
+        sample: host.latest(),
+        sensors: host.sensors(),
+    }
 }
 
 // ---- Processes -------------------------------------------------------------
 
 #[tauri::command]
-pub async fn process_action(host: Host<'_>, pid: u32, action: String, value: Option<String>, path: Option<String>) -> CmdResult<()> {
+pub async fn process_action(
+    host: Host<'_>,
+    pid: u32,
+    action: String,
+    value: Option<String>,
+    path: Option<String>,
+) -> CmdResult<()> {
     let h = host.inner().clone();
     blocking(move || {
         let end = |pid: u32| {
             monitor::processes::end(pid).or_else(|_| {
-                monitor::admin::ask(h.relay_key(), &format!("kill {pid}")).map(|_| ()).map_err(|e| match e.as_str() {
-                    "helper" | "helper-old" | "Lumora's helper isn't set up" => "Windows didn't allow ending it".to_string(),
-                    _ => e,
-                })
+                monitor::admin::ask(h.relay_key(), &format!("kill {pid}"))
+                    .map(|_| ())
+                    .map_err(|e| match e.as_str() {
+                        "helper" | "helper-old" | "Lumora's helper isn't set up" => {
+                            "Windows didn't allow ending it".to_string()
+                        }
+                        _ => e,
+                    })
             })
         };
         match action.as_str() {
@@ -99,7 +125,9 @@ pub async fn process_action(host: Host<'_>, pid: u32, action: String, value: Opt
                 }
                 first_err.map_or(Ok(()), Err)
             }
-            "priority" => monitor::processes::set_priority(pid, value.as_deref().unwrap_or("normal")),
+            "priority" => {
+                monitor::processes::set_priority(pid, value.as_deref().unwrap_or("normal"))
+            }
             "efficiency" => monitor::processes::set_efficiency(pid, value.as_deref() == Some("on")),
             "location" => monitor::processes::open_location(path.as_deref().ok_or("unknown file")?),
             "properties" => monitor::processes::properties(path.as_deref().ok_or("unknown file")?),
@@ -115,7 +143,10 @@ pub struct IconCache(Mutex<std::collections::HashMap<String, Option<String>>>);
 
 /// Program icons for a list of files, as data URLs (`None`: no icon).
 #[tauri::command]
-pub async fn app_icons(cache: State<'_, IconCache>, paths: Vec<String>) -> CmdResult<std::collections::HashMap<String, Option<String>>> {
+pub async fn app_icons(
+    cache: State<'_, IconCache>,
+    paths: Vec<String>,
+) -> CmdResult<std::collections::HashMap<String, Option<String>>> {
     let mut out = std::collections::HashMap::new();
     let mut missing = Vec::new();
     {
@@ -135,8 +166,12 @@ pub async fn app_icons(cache: State<'_, IconCache>, paths: Vec<String>) -> CmdRe
             missing
                 .into_iter()
                 .map(|p| {
-                    let url = monitor::icons::icon_png(&p)
-                        .map(|png| format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)));
+                    let url = monitor::icons::icon_png(&p).map(|png| {
+                        format!(
+                            "data:image/png;base64,{}",
+                            base64::engine::general_purpose::STANDARD.encode(png)
+                        )
+                    });
                     (p, url)
                 })
                 .collect::<Vec<_>>()
@@ -162,9 +197,11 @@ pub async fn startup_list() -> CmdResult<Vec<monitor::startup::StartupItem>> {
 pub async fn startup_set(host: Host<'_>, id: String, on: bool) -> CmdResult<()> {
     let h = host.inner().clone();
     blocking(move || match monitor::startup::set_enabled(&id, on) {
-        Err(e) if e == "admin" => monitor::admin::ask(h.relay_key(), &format!("startup {} {id}", on as u8))
-            .map(|_| ())
-            .map_err(helper_error),
+        Err(e) if e == "admin" => {
+            monitor::admin::ask(h.relay_key(), &format!("startup {} {id}", on as u8))
+                .map(|_| ())
+                .map_err(helper_error)
+        }
         r => r,
     })
     .await?
@@ -179,7 +216,9 @@ pub async fn services_list() -> CmdResult<Vec<monitor::services::Service>> {
 pub async fn service_action(host: Host<'_>, name: String, action: String) -> CmdResult<()> {
     let h = host.inner().clone();
     blocking(move || {
-        monitor::admin::ask(h.relay_key(), &format!("svc {action} {name}")).map(|_| ()).map_err(helper_error)
+        monitor::admin::ask(h.relay_key(), &format!("svc {action} {name}"))
+            .map(|_| ())
+            .map_err(helper_error)
     })
     .await?
 }
@@ -188,7 +227,9 @@ pub async fn service_action(host: Host<'_>, name: String, action: String) -> Cmd
 pub async fn service_start_type(host: Host<'_>, name: String, start: String) -> CmdResult<()> {
     let h = host.inner().clone();
     blocking(move || {
-        monitor::admin::ask(h.relay_key(), &format!("svcstart {name} {start}")).map(|_| ()).map_err(helper_error)
+        monitor::admin::ask(h.relay_key(), &format!("svcstart {name} {start}"))
+            .map(|_| ())
+            .map_err(helper_error)
     })
     .await?
 }
@@ -212,7 +253,11 @@ pub async fn storage_info(host: Host<'_>, fresh: bool) -> CmdResult<StorageInfo>
             Ok(d) => (d, None),
             Err(e) => (Vec::new(), Some(helper_error(e))),
         };
-        StorageInfo { volumes, disks, health_error }
+        StorageInfo {
+            volumes,
+            disks,
+            health_error,
+        }
     })
     .await
 }
@@ -239,7 +284,10 @@ pub async fn power_plans() -> CmdResult<Vec<monitor::power::PowerPlan>> {
 }
 
 #[tauri::command]
-pub async fn set_power_plan(handle: AppHandle, id: String) -> CmdResult<Vec<monitor::power::PowerPlan>> {
+pub async fn set_power_plan(
+    handle: AppHandle,
+    id: String,
+) -> CmdResult<Vec<monitor::power::PowerPlan>> {
     let h = handle.clone();
     blocking(move || {
         monitor::power::set_plan(&id)?;
@@ -345,17 +393,21 @@ pub fn set_overlay(handle: &AppHandle, show: bool) {
         .unwrap_or(false);
     if show {
         if handle.get_webview_window("overlay").is_none() {
-            let built = tauri::WebviewWindowBuilder::new(handle, "overlay", tauri::WebviewUrl::App("overlay.html".into()))
-                .title("Lumora overlay")
-                .inner_size(OVERLAY_W, OVERLAY_H)
-                .resizable(false)
-                .decorations(false)
-                .transparent(true)
-                .shadow(false)
-                .always_on_top(true)
-                .skip_taskbar(true)
-                .focused(false)
-                .build();
+            let built = tauri::WebviewWindowBuilder::new(
+                handle,
+                "overlay",
+                tauri::WebviewUrl::App("overlay.html".into()),
+            )
+            .title("Lumora overlay")
+            .inner_size(OVERLAY_W, OVERLAY_H)
+            .resizable(false)
+            .decorations(false)
+            .transparent(true)
+            .shadow(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .focused(false)
+            .build();
             if let Ok(w) = built {
                 // A size remembered from an older, shorter overlay doesn't apply.
                 let _ = w.set_size(tauri::LogicalSize::new(OVERLAY_W, OVERLAY_H));
@@ -424,7 +476,9 @@ pub struct Hotkeys(Mutex<Vec<(Shortcut, &'static str)>>);
 /// (Re)registers the hotkeys from the settings. Returns any that couldn't be
 /// used (taken by another app, or not a shortcut).
 pub fn register_hotkeys(handle: &AppHandle) -> Vec<String> {
-    let Some(app) = handle.try_state::<App>() else { return Vec::new() };
+    let Some(app) = handle.try_state::<App>() else {
+        return Vec::new();
+    };
     let keys = app.settings.lock().unwrap().hotkeys.clone();
     let gs = handle.global_shortcut();
     let _ = gs.unregister_all();
@@ -452,9 +506,13 @@ pub fn hotkey_plugin() -> tauri::plugin::TauriPlugin<Wry> {
             if event.state() != ShortcutState::Pressed {
                 return;
             }
-            let what = handle
-                .try_state::<Hotkeys>()
-                .and_then(|h| h.0.lock().unwrap().iter().find(|(s, _)| s == shortcut).map(|(_, w)| *w));
+            let what = handle.try_state::<Hotkeys>().and_then(|h| {
+                h.0.lock()
+                    .unwrap()
+                    .iter()
+                    .find(|(s, _)| s == shortcut)
+                    .map(|(_, w)| *w)
+            });
             match what {
                 Some("open") => show_main(handle),
                 Some("overlay") => {

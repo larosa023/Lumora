@@ -123,6 +123,10 @@ struct Runtime {
     screen_drawn: Instant,
     /// Channels Lumora is driving live from a GPU/CPU reading.
     software: BTreeSet<String>,
+    /// Status reads that failed in a row (a few are shrugged off).
+    status_fails: u32,
+    /// The last liquid reading and when, to ride over a missed one.
+    last_liquid: Option<(f32, Instant)>,
 }
 
 /// Lists running vendor apps (process names), injected so tests don't depend
@@ -155,6 +159,10 @@ pub struct CoolingManager {
 }
 
 const POLL: Duration = Duration::from_secs(1);
+/// Failed status reads in a row before the connection counts as lost.
+const STATUS_FAILS_ALLOWED: u32 = 4;
+/// How long a missed liquid reading is covered by the last good one.
+const LIQUID_HOLD: Duration = Duration::from_secs(10);
 const DISCOVER_EVERY: Duration = Duration::from_secs(5);
 const OWNER_CHECK_EVERY: Duration = Duration::from_secs(10);
 const RETRY_AFTER: Duration = Duration::from_secs(5);
@@ -689,10 +697,34 @@ fn service(r: &mut Runtime, cfg: &CoolerConfig, backend: &mut dyn Backend) {
             }
             r.last_write = Instant::now();
         }
-        r.status = Some(d.status()?);
+        // A cooler busy answering another app can miss a reading now and
+        // then: keep the last one rather than dropping the cooler (and the
+        // fans it's driving) over a single hiccup.
+        match d.status() {
+            Ok(mut st) => {
+                r.status_fails = 0;
+                match st.liquid_c {
+                    Some(c) => r.last_liquid = Some((c, Instant::now())),
+                    None => {
+                        st.liquid_c = r
+                            .last_liquid
+                            .filter(|(_, at)| at.elapsed() < LIQUID_HOLD)
+                            .map(|(c, _)| c)
+                    }
+                }
+                r.status = Some(st);
+            }
+            Err(e) => {
+                r.status_fails += 1;
+                if r.status_fails >= STATUS_FAILS_ALLOWED || r.status.is_none() {
+                    return Err(e);
+                }
+            }
+        }
         Ok(())
     })();
     if let Err(e) = result {
+        r.status_fails = 0;
         r.driver = None;
         r.status = None;
         r.state = CoolerState::Error;
@@ -751,6 +783,8 @@ fn run(shared: Arc<Shared>, mut backend: Box<dyn Backend>, owner_check: OwnerChe
                         screen_value: Vec::new(),
                         screen_drawn: now,
                         software: BTreeSet::new(),
+                        status_fails: 0,
+                        last_liquid: None,
                     });
                 }
             }
@@ -881,6 +915,8 @@ impl Runtime {
             screen_value: self.screen_value.clone(),
             screen_drawn: self.screen_drawn,
             software: self.software.clone(),
+            status_fails: self.status_fails,
+            last_liquid: self.last_liquid,
         }
     }
 }
@@ -1271,6 +1307,35 @@ mod tests {
         assert!(m.views()[0].message.contains("isn't answering"));
         dev.lock().unwrap().busy = false;
         wait("recovered", || m.views()[0].state == CoolerState::Active);
+    }
+
+    #[test]
+    fn a_missed_reading_keeps_the_cooler_and_its_liquid() {
+        let (backend, dev) = FakeBackend::with_kraken(0x3012);
+        let mut configs = BTreeMap::new();
+        configs.insert(
+            "hid:1e71:3012:FAKE0001".to_string(),
+            CoolerConfig {
+                takeover: true,
+                ..Default::default()
+            },
+        );
+        let m = manager(backend, configs, &[]);
+        wait("active", || {
+            m.views()
+                .first()
+                .is_some_and(|v| v.state == CoolerState::Active && v.status.is_some())
+        });
+        // A couple of seconds of no answers: still running, liquid still shown.
+        dev.lock().unwrap().busy = true;
+        let end = Instant::now() + Duration::from_millis(1800);
+        while Instant::now() < end {
+            let v = m.views()[0].clone();
+            assert_eq!(v.state, CoolerState::Active, "kept through a hiccup");
+            assert!(v.status.and_then(|s| s.liquid_c).is_some(), "liquid kept");
+            thread::sleep(Duration::from_millis(100));
+        }
+        dev.lock().unwrap().busy = false;
     }
 
     #[test]

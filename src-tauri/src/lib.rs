@@ -45,7 +45,9 @@ impl App {
         let mut guard = self.settings.lock().unwrap();
         let mut next = guard.clone();
         change(&mut next);
-        self.store.save_settings(&next).map_err(|e| format!("Couldn't save settings: {e}"))?;
+        self.store
+            .save_settings(&next)
+            .map_err(|e| format!("Couldn't save settings: {e}"))?;
         *guard = next.clone();
         Ok(next)
     }
@@ -55,14 +57,20 @@ impl App {
     }
 
     fn save_session(&self) {
-        let session = self.engine.session(self.active_profile.lock().unwrap().clone());
+        let session = self
+            .engine
+            .session(self.active_profile.lock().unwrap().clone());
         let _ = self.store.save_session(&session);
     }
 
     fn sync_tray(&self) {
         if let Some(item) = self.tray_toggle.lock().unwrap().as_ref() {
             let on = self.engine.snapshot().enabled;
-            let _ = item.set_text(if on { "Turn lights off" } else { "Turn lights on" });
+            let _ = item.set_text(if on {
+                "Turn lights off"
+            } else {
+                "Turn lights on"
+            });
         }
     }
 }
@@ -84,7 +92,12 @@ struct AppState {
 type CmdResult<T> = Result<T, String>;
 
 #[tauri::command]
-fn get_state(app: State<App>, host: State<Arc<EngineHost>>, cooling: State<CoolingManager>, handle: AppHandle) -> AppState {
+fn get_state(
+    app: State<App>,
+    host: State<Arc<EngineHost>>,
+    cooling: State<CoolingManager>,
+    handle: AppHandle,
+) -> AppState {
     AppState {
         snapshot: app.engine.snapshot(),
         effects: catalog(),
@@ -101,13 +114,20 @@ fn get_state(app: State<App>, host: State<Arc<EngineHost>>, cooling: State<Cooli
 
 /// The last half hour of temperature readings, for the chart.
 #[tauri::command]
-fn temp_history(monitor: State<Arc<monitor_host::MonitorHost>>) -> Vec<lumora_core::temps::HistoryPoint> {
+fn temp_history(
+    monitor: State<Arc<monitor_host::MonitorHost>>,
+) -> Vec<lumora_core::temps::HistoryPoint> {
     system::temp_history(&monitor)
 }
 
 /// Saves and applies one cooler's settings (takeover, curves, screen).
 #[tauri::command]
-fn set_cooler_config(app: State<App>, cooling: State<CoolingManager>, id: String, config: CoolerConfig) -> CmdResult<Vec<CoolerView>> {
+fn set_cooler_config(
+    app: State<App>,
+    cooling: State<CoolingManager>,
+    id: String,
+    config: CoolerConfig,
+) -> CmdResult<Vec<CoolerView>> {
     app.edit_settings(|s| {
         s.coolers.insert(id.clone(), config.clone());
     })?;
@@ -121,22 +141,37 @@ fn set_cooler_config(app: State<App>, cooling: State<CoolingManager>, id: String
 #[tauri::command]
 fn save_cooler_picture(handle: tauri::AppHandle, id: String, rgba: String) -> CmdResult<String> {
     use base64::Engine as _;
-    let bytes = base64::engine::general_purpose::STANDARD.decode(rgba.as_bytes()).map_err(|e| e.to_string())?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(rgba.as_bytes())
+        .map_err(|e| e.to_string())?;
     let side = ((bytes.len() / 4) as f64).sqrt() as usize;
     if bytes.is_empty() || side * side * 4 != bytes.len() {
         return Err("The picture isn't square RGBA data".into());
     }
-    let dir = handle.path().app_config_dir().map_err(|e| e.to_string())?.join("screens");
+    let dir = handle
+        .path()
+        .app_config_dir()
+        .map_err(|e| e.to_string())?
+        .join("screens");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let stem: String = id.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let stem: String = id
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
     if let Ok(entries) = std::fs::read_dir(&dir) {
         for e in entries.flatten() {
-            if e.file_name().to_string_lossy().starts_with(&format!("{stem}_")) {
+            if e.file_name()
+                .to_string_lossy()
+                .starts_with(&format!("{stem}_"))
+            {
                 let _ = std::fs::remove_file(e.path());
             }
         }
     }
-    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
     let path = dir.join(format!("{stem}_{stamp}.rgba"));
     std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
     Ok(path.display().to_string())
@@ -158,7 +193,9 @@ async fn enable_full_access(host: State<'_, Arc<EngineHost>>) -> CmdResult<Engin
 #[tauri::command]
 async fn setup_cpu_sensor(host: State<'_, Arc<EngineHost>>) -> CmdResult<()> {
     let h = host.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || h.install_cpu_sensor()).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || h.install_cpu_sensor())
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -171,7 +208,9 @@ fn cpu_sensor() -> lumora_core::temps::cpu::Status {
 #[tauri::command]
 async fn setup_cooler_access(host: State<'_, Arc<EngineHost>>) -> CmdResult<()> {
     let h = host.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || h.install_cooler_driver()).await.map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || h.install_cooler_driver())
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -237,11 +276,16 @@ fn save_profile(app: State<App>, name: String) -> CmdResult<Vec<Profile>> {
     let mut profile = app.engine.lighting();
     profile.name = name.clone();
     let mut profiles = app.profiles.lock().unwrap();
-    match profiles.iter_mut().find(|p| p.name.eq_ignore_ascii_case(&name)) {
+    match profiles
+        .iter_mut()
+        .find(|p| p.name.eq_ignore_ascii_case(&name))
+    {
         Some(existing) => *existing = profile,
         None => profiles.push(profile),
     }
-    app.store.save_profiles(&profiles).map_err(|e| e.to_string())?;
+    app.store
+        .save_profiles(&profiles)
+        .map_err(|e| e.to_string())?;
     *app.active_profile.lock().unwrap() = Some(name);
     app.touched();
     Ok(profiles.clone())
@@ -268,7 +312,9 @@ fn load_profile(app: State<App>, name: String) -> CmdResult<()> {
 fn delete_profile(app: State<App>, name: String) -> CmdResult<Vec<Profile>> {
     let mut profiles = app.profiles.lock().unwrap();
     profiles.retain(|p| p.name != name);
-    app.store.save_profiles(&profiles).map_err(|e| e.to_string())?;
+    app.store
+        .save_profiles(&profiles)
+        .map_err(|e| e.to_string())?;
     let mut active = app.active_profile.lock().unwrap();
     if active.as_deref() == Some(name.as_str()) {
         *active = None;
@@ -278,7 +324,12 @@ fn delete_profile(app: State<App>, name: String) -> CmdResult<Vec<Profile>> {
 }
 
 #[tauri::command]
-fn update_settings(handle: AppHandle, app: State<App>, host: State<Arc<EngineHost>>, settings: Settings) -> CmdResult<Settings> {
+fn update_settings(
+    handle: AppHandle,
+    app: State<App>,
+    host: State<Arc<EngineHost>>,
+    settings: Settings,
+) -> CmdResult<Settings> {
     let mut before = None;
     let settings = app.edit_settings(|s| {
         before = Some(s.clone());
@@ -292,7 +343,10 @@ fn update_settings(handle: AppHandle, app: State<App>, host: State<Arc<EngineHos
     if before.hotkeys != settings.hotkeys {
         let failed = system::register_hotkeys(&handle);
         if !failed.is_empty() {
-            return Err(format!("Another app is already using {}", failed.join(" and ")));
+            return Err(format!(
+                "Another app is already using {}",
+                failed.join(" and ")
+            ));
         }
     }
     let _ = handle.emit("lumora://settings", &settings);
@@ -305,8 +359,17 @@ fn update_settings(handle: AppHandle, app: State<App>, host: State<Arc<EngineHos
 /// Lines worth keeping from the engine log: what it found, what failed.
 fn interesting_log_lines(text: &str) -> Vec<String> {
     const KEEP: &[&str] = &[
-        "OpenRGB v", "Registering", "PawnIO", "[Error", "HID device connected", "not respond",
-        "Detected occupied slot", "Detection completed", "Setting config", "failed", "Failed",
+        "OpenRGB v",
+        "Registering",
+        "PawnIO",
+        "[Error",
+        "HID device connected",
+        "not respond",
+        "Detected occupied slot",
+        "Detection completed",
+        "Setting config",
+        "failed",
+        "Failed",
     ];
     let mut out: Vec<String> = Vec::new();
     let mut repeats = std::collections::HashMap::<String, usize>::new();
@@ -315,7 +378,13 @@ fn interesting_log_lines(text: &str) -> Vec<String> {
             continue;
         }
         // Collapse the same message repeating (a device timing out every second).
-        let key: String = line.splitn(2, ']').nth(1).unwrap_or(line).chars().filter(|c| !c.is_ascii_digit()).collect();
+        let key: String = line
+            .splitn(2, ']')
+            .nth(1)
+            .unwrap_or(line)
+            .chars()
+            .filter(|c| !c.is_ascii_digit())
+            .collect();
         let n = repeats.entry(key).or_insert(0);
         *n += 1;
         if *n <= 2 {
@@ -329,12 +398,33 @@ fn interesting_log_lines(text: &str) -> Vec<String> {
 /// Other lighting apps that are installed or running, for the report.
 fn lighting_services() -> String {
     const SERVICES: &[&str] = &[
-        "LightingService", "ArmouryCrateService", "ArmouryCrateControlInterface", "AsusCertService", "asComSvc",
-        "CorsairService", "CorsairLLAService", "CAM_Service", "NZXT CAM Service", "MSI_Center_Service",
-        "MysticLight2_Service", "LGHUBUpdaterService", "Razer Synapse Service", "SignalRgbService",
+        "LightingService",
+        "ArmouryCrateService",
+        "ArmouryCrateControlInterface",
+        "AsusCertService",
+        "asComSvc",
+        "CorsairService",
+        "CorsairLLAService",
+        "CAM_Service",
+        "NZXT CAM Service",
+        "MSI_Center_Service",
+        "MysticLight2_Service",
+        "LGHUBUpdaterService",
+        "Razer Synapse Service",
+        "SignalRgbService",
     ];
     const APPS: &[&str] = &[
-        "armourycrate", "lightingservice", "nzxt cam", "icue", "signalrgb", "mysticlight", "rgbfusion", "synapse", "lghub", "ngenuity", "openrgb",
+        "armourycrate",
+        "lightingservice",
+        "nzxt cam",
+        "icue",
+        "signalrgb",
+        "mysticlight",
+        "rgbfusion",
+        "synapse",
+        "lghub",
+        "ngenuity",
+        "openrgb",
     ];
     let mut lines: Vec<String> = SERVICES
         .iter()
@@ -354,13 +444,23 @@ fn lighting_services() -> String {
 
 /// A plain-text report for troubleshooting a PC, to copy and paste.
 #[tauri::command]
-async fn diagnostic_report(app: State<'_, App>, host: State<'_, Arc<EngineHost>>, cooling: State<'_, CoolingManager>) -> CmdResult<String> {
+async fn diagnostic_report(
+    app: State<'_, App>,
+    host: State<'_, Arc<EngineHost>>,
+    cooling: State<'_, CoolingManager>,
+) -> CmdResult<String> {
     use std::fmt::Write as _;
     let snap = app.engine.snapshot();
     let status = host.status();
     let settings = app.settings.lock().unwrap().clone();
     let mut r = String::new();
-    let _ = writeln!(r, "Lumora {} on {} {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS, std::env::consts::ARCH);
+    let _ = writeln!(
+        r,
+        "Lumora {} on {} {}",
+        env!("CARGO_PKG_VERSION"),
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
     let _ = writeln!(
         r,
         "Engine: {:?}, RAM & motherboard access: {:?}, version {}",
@@ -371,7 +471,11 @@ async fn diagnostic_report(app: State<'_, App>, host: State<'_, Arc<EngineHost>>
     if let Some(p) = &status.problem {
         let _ = writeln!(r, "Engine problem: {p}");
     }
-    let _ = writeln!(r, "Connection: {:?} {} ({})", snap.connection.status, snap.connection.server, snap.connection.message);
+    let _ = writeln!(
+        r,
+        "Connection: {:?} {} ({})",
+        snap.connection.status, snap.connection.server, snap.connection.message
+    );
     let _ = writeln!(r, "\n--- Devices ---");
     for d in &snap.devices {
         let _ = writeln!(
@@ -382,26 +486,59 @@ async fn diagnostic_report(app: State<'_, App>, host: State<'_, Arc<EngineHost>>
             d.kind,
             d.led_count,
             d.zones.len(),
-            if d.managed { "controlled" } else { "NOT controlled" },
-            if d.controllable { "" } else { " | no direct mode" },
+            if d.managed {
+                "controlled"
+            } else {
+                "NOT controlled"
+            },
+            if d.controllable {
+                ""
+            } else {
+                " | no direct mode"
+            },
             if d.virtual_device { " | demo" } else { "" },
         );
     }
-    let off: Vec<_> = settings.device_control.iter().filter(|(_, on)| !**on).map(|(id, _)| id.as_str()).collect();
+    let off: Vec<_> = settings
+        .device_control
+        .iter()
+        .filter(|(_, on)| !**on)
+        .map(|(id, _)| id.as_str())
+        .collect();
     if !off.is_empty() {
         let _ = writeln!(r, "Switched off: {}", off.join(", "));
     }
     {
         let cooling = cooling.views();
         let cpu = lumora_core::temps::cpu::status();
-        let _ = writeln!(r, "CPU temperature: {:?} {} ({:?})", cpu.state, cpu.message, lumora_core::temps::get("cpu"));
+        let _ = writeln!(
+            r,
+            "CPU temperature: {:?} {} ({:?})",
+            cpu.state,
+            cpu.message,
+            lumora_core::temps::get("cpu")
+        );
         let _ = writeln!(r, "\n--- Coolers ---");
         let _ = writeln!(r, "{}", lumora_core::cooling::usb::report());
         if cfg!(windows) {
             if let Ok(key) = std::fs::read_to_string(app.store.dir().join("relay.key")) {
-                let _ = writeln!(r, "{}", lumora_core::cooling::relay::diagnose(lumora_core::cooling::relay::PORT, key.trim()));
-                let companion = lumora_core::cooling::relay::diagnose(lumora_core::cooling::relay::USBXPRESS_PORT, key.trim());
-                let _ = writeln!(r, "{}", companion.replacen("helper relay", "USBXpress companion", 1));
+                let _ = writeln!(
+                    r,
+                    "{}",
+                    lumora_core::cooling::relay::diagnose(
+                        lumora_core::cooling::relay::PORT,
+                        key.trim()
+                    )
+                );
+                let companion = lumora_core::cooling::relay::diagnose(
+                    lumora_core::cooling::relay::USBXPRESS_PORT,
+                    key.trim(),
+                );
+                let _ = writeln!(
+                    r,
+                    "{}",
+                    companion.replacen("helper relay", "USBXpress companion", 1)
+                );
             }
         }
         if cooling.is_empty() {
@@ -415,8 +552,18 @@ async fn diagnostic_report(app: State<'_, App>, host: State<'_, Arc<EngineHost>>
             );
         }
     }
-    let services = tauri::async_runtime::spawn_blocking(lighting_services).await.unwrap_or_default();
-    let _ = writeln!(r, "\n--- Other RGB software ---\n{}", if services.is_empty() { "(none found)" } else { &services });
+    let services = tauri::async_runtime::spawn_blocking(lighting_services)
+        .await
+        .unwrap_or_default();
+    let _ = writeln!(
+        r,
+        "\n--- Other RGB software ---\n{}",
+        if services.is_empty() {
+            "(none found)"
+        } else {
+            &services
+        }
+    );
 
     let dir = host.log_dir();
     let newest = std::fs::read_dir(&dir).ok().and_then(|it| {
@@ -482,7 +629,10 @@ fn open_external(handle: AppHandle, url: String) -> CmdResult<()> {
     if !url.starts_with("https://") {
         return Err("Only https links can be opened".into());
     }
-    handle.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+    handle
+        .opener()
+        .open_url(url, None::<&str>)
+        .map_err(|e| e.to_string())
 }
 
 // --- Updates ---------------------------------------------------------------
@@ -557,7 +707,10 @@ async fn install_update(handle: AppHandle) -> CmdResult<()> {
         .download(
             |chunk, total| {
                 downloaded += chunk as u64;
-                let _ = progress.emit("lumora://update-progress", UpdateProgress { downloaded, total });
+                let _ = progress.emit(
+                    "lumora://update-progress",
+                    UpdateProgress { downloaded, total },
+                );
             },
             || {},
         )
@@ -586,7 +739,9 @@ fn spawn_update_checks(handle: AppHandle) {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(8));
         loop {
-            let enabled = handle.try_state::<App>().is_some_and(|a| a.settings.lock().unwrap().check_for_updates);
+            let enabled = handle
+                .try_state::<App>()
+                .is_some_and(|a| a.settings.lock().unwrap().check_for_updates);
             if enabled && !handle.state::<Updates>().installing.load(Ordering::SeqCst) {
                 if let Ok(Some(info)) = tauri::async_runtime::block_on(find_update(&handle)) {
                     let _ = handle.emit("lumora://update-available", info);
@@ -629,17 +784,34 @@ fn build_tray(handle: &AppHandle) -> tauri::Result<MenuItem<Wry>> {
     let plans: Vec<(String, CheckMenuItem<Wry>)> = lumora_core::monitor::power::plans()
         .into_iter()
         .filter_map(|p| {
-            CheckMenuItem::with_id(handle, format!("plan:{}", p.id), &p.name, true, p.active, None::<&str>)
-                .ok()
-                .map(|i| (p.id, i))
+            CheckMenuItem::with_id(
+                handle,
+                format!("plan:{}", p.id),
+                &p.name,
+                true,
+                p.active,
+                None::<&str>,
+            )
+            .ok()
+            .map(|i| (p.id, i))
         })
         .collect();
-    let plan_refs: Vec<&dyn tauri::menu::IsMenuItem<Wry>> = plans.iter().map(|(_, i)| i as &dyn tauri::menu::IsMenuItem<Wry>).collect();
+    let plan_refs: Vec<&dyn tauri::menu::IsMenuItem<Wry>> = plans
+        .iter()
+        .map(|(_, i)| i as &dyn tauri::menu::IsMenuItem<Wry>)
+        .collect();
     let power = Submenu::with_items(handle, "Power plan", !plans.is_empty(), &plan_refs)?;
     let quit = MenuItem::with_id(handle, "quit", "Quit", true, None::<&str>)?;
     let menu = Menu::with_items(
         handle,
-        &[&show, &toggle, &overlay, &power, &PredefinedMenuItem::separator(handle)?, &quit],
+        &[
+            &show,
+            &toggle,
+            &overlay,
+            &power,
+            &PredefinedMenuItem::separator(handle)?,
+            &quit,
+        ],
     )?;
     if let Some(items) = handle.try_state::<system::TrayItems>() {
         *items.overlay.lock().unwrap() = Some(overlay.clone());
@@ -670,12 +842,23 @@ fn build_tray(handle: &AppHandle) -> tauri::Result<MenuItem<Wry>> {
         })
         .on_tray_icon_event(|tray, e| {
             match e {
-                TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } => {
+                TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } => {
                     show_main(tray.app_handle());
                 }
                 // The plan may have been changed elsewhere: tick the right one.
-                TrayIconEvent::Click { button: MouseButton::Right, button_state: MouseButtonState::Down, .. } => {
-                    system::sync_plan_checks(tray.app_handle(), &lumora_core::monitor::power::plans());
+                TrayIconEvent::Click {
+                    button: MouseButton::Right,
+                    button_state: MouseButtonState::Down,
+                    ..
+                } => {
+                    system::sync_plan_checks(
+                        tray.app_handle(),
+                        &lumora_core::monitor::power::plans(),
+                    );
                 }
                 _ => {}
             }
@@ -695,7 +878,10 @@ pub fn run() {
         // starts visible is Lumora's own choice (tray, start minimized).
         .plugin(
             tauri_plugin_window_state::Builder::default()
-                .with_state_flags(tauri_plugin_window_state::StateFlags::all() - tauri_plugin_window_state::StateFlags::VISIBLE)
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::all()
+                        - tauri_plugin_window_state::StateFlags::VISIBLE,
+                )
                 .build(),
         )
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -705,7 +891,10 @@ pub fn run() {
         .manage(system::TrayItems::default())
         .manage(system::Hotkeys::default())
         .manage(system::IconCache::default())
-        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--minimized"])))
+        .plugin(tauri_plugin_autostart::init(
+            MacosLauncher::LaunchAgent,
+            Some(vec!["--minimized"]),
+        ))
         .setup(|app| {
             let handle = app.handle().clone();
             let dir = app.path().app_config_dir()?;
@@ -723,15 +912,22 @@ pub fn run() {
                 }
                 EngineEvent::Frames(frames) => {
                     let b64 = base64::engine::general_purpose::STANDARD;
-                    let payload: HashMap<String, String> = frames.into_iter().map(|(id, rgb)| (id, b64.encode(rgb))).collect();
+                    let payload: HashMap<String, String> = frames
+                        .into_iter()
+                        .map(|(id, rgb)| (id, b64.encode(rgb)))
+                        .collect();
                     let _ = emitter.emit("lumora://frames", payload);
                 }
             });
 
             let engine_events = handle.clone();
-            let host = EngineHost::new(app.path().resource_dir().ok(), app.path().app_config_dir()?, move |status| {
-                let _ = engine_events.emit("lumora://engine", status);
-            });
+            let host = EngineHost::new(
+                app.path().resource_dir().ok(),
+                app.path().app_config_dir()?,
+                move |status| {
+                    let _ = engine_events.emit("lumora://engine", status);
+                },
+            );
             host.apply(settings.builtin_engine, &settings.host);
             app.manage(host);
 
@@ -742,31 +938,42 @@ pub fn run() {
                 .app_config_dir()
                 .ok()
                 .and_then(|d| lumora_core::cooling::relay::new_key(&d.join("relay.key")).ok());
-            let backend: Box<dyn lumora_core::cooling::Backend> = match std::env::var("LUMORA_FAKE_COOLER") {
-                // Pretend hardware for trying the cooling page: a Kraken Elite and
-                // an H115i Pro (`setup` makes the Corsair need its one-time setup).
-                Ok(v) => {
-                    let fake = lumora_core::cooling::fake::FakeBackend::with_kraken(0x300C).0;
-                    fake.add_hydro(0x0C13).lock().unwrap().needs_setup = v == "setup";
-                    Box::new(fake)
-                }
-                Err(_) => Box::new(lumora_core::cooling::MultiBackend::new(vec![
-                    Box::new(lumora_core::cooling::hid::HidBackend::new()),
-                    Box::new(lumora_core::cooling::gpu::GpuBackend::new(relay_key.clone())),
-                    Box::new(lumora_core::cooling::board::BoardBackend::new(relay_key.clone())),
-                    Box::new(
-                        lumora_core::cooling::usb::UsbBackend::new(relay_key.clone()).with_companion(
-                            lumora_core::cooling::usb::Companion::new(
-                                app.path()
-                                    .resource_dir()
-                                    .map(|d| d.join("engine").join("usbxpress").join("lumora-usbxpress.exe"))
-                                    .unwrap_or_default(),
-                                app.path().app_config_dir().map(|d| d.join("relay.key")).unwrap_or_default(),
-                            ),
+            let backend: Box<dyn lumora_core::cooling::Backend> =
+                match std::env::var("LUMORA_FAKE_COOLER") {
+                    // Pretend hardware for trying the cooling page: a Kraken Elite and
+                    // an H115i Pro (`setup` makes the Corsair need its one-time setup).
+                    Ok(v) => {
+                        let fake = lumora_core::cooling::fake::FakeBackend::with_kraken(0x300C).0;
+                        fake.add_hydro(0x0C13).lock().unwrap().needs_setup = v == "setup";
+                        Box::new(fake)
+                    }
+                    Err(_) => Box::new(lumora_core::cooling::MultiBackend::new(vec![
+                        Box::new(lumora_core::cooling::hid::HidBackend::new()),
+                        Box::new(lumora_core::cooling::gpu::GpuBackend::new(
+                            relay_key.clone(),
+                        )),
+                        Box::new(lumora_core::cooling::board::BoardBackend::new(
+                            relay_key.clone(),
+                        )),
+                        Box::new(
+                            lumora_core::cooling::usb::UsbBackend::new(relay_key.clone())
+                                .with_companion(lumora_core::cooling::usb::Companion::new(
+                                    app.path()
+                                        .resource_dir()
+                                        .map(|d| {
+                                            d.join("engine")
+                                                .join("usbxpress")
+                                                .join("lumora-usbxpress.exe")
+                                        })
+                                        .unwrap_or_default(),
+                                    app.path()
+                                        .app_config_dir()
+                                        .map(|d| d.join("relay.key"))
+                                        .unwrap_or_default(),
+                                )),
                         ),
-                    ),
-                ])),
-            };
+                    ])),
+                };
             let cooling = CoolingManager::new(
                 backend,
                 settings.coolers.clone(),
@@ -778,7 +985,10 @@ pub fn run() {
             app.manage(cooling);
             lumora_core::temps::gpu::start_polling();
             lumora_core::temps::cpu::start_polling();
-            let monitor = monitor_host::MonitorHost::new(app.path().app_config_dir().ok().map(|d| d.join("history")), relay_key.clone());
+            let monitor = monitor_host::MonitorHost::new(
+                app.path().app_config_dir().ok().map(|d| d.join("history")),
+                relay_key.clone(),
+            );
             monitor.start(handle.clone());
             app.manage(monitor);
             let temp_events = handle.clone();
@@ -787,7 +997,8 @@ pub fn run() {
                 std::thread::sleep(Duration::from_secs(2));
             });
 
-            let start_hidden = settings.start_minimized || std::env::args().any(|a| a == "--minimized");
+            let start_hidden =
+                settings.start_minimized || std::env::args().any(|a| a == "--minimized");
             let engine = Engine::new(settings.clone(), session, listener);
             app.manage(App {
                 engine,
@@ -915,7 +1126,10 @@ pub fn run() {
 
     app.run(|handle, event| {
         // Closing the window to the tray isn't quitting: keep running.
-        if let RunEvent::ExitRequested { code: None, api, .. } = &event {
+        if let RunEvent::ExitRequested {
+            code: None, api, ..
+        } = &event
+        {
             if let Some(app) = handle.try_state::<App>() {
                 app.window_closed.store(false, Ordering::SeqCst);
                 if app.settings.lock().unwrap().close_to_tray {
@@ -926,7 +1140,10 @@ pub fn run() {
         }
         if let RunEvent::Exit = event {
             use tauri_plugin_window_state::AppHandleExt;
-            let _ = handle.save_window_state(tauri_plugin_window_state::StateFlags::all() - tauri_plugin_window_state::StateFlags::VISIBLE);
+            let _ = handle.save_window_state(
+                tauri_plugin_window_state::StateFlags::all()
+                    - tauri_plugin_window_state::StateFlags::VISIBLE,
+            );
             if let Some(app) = handle.try_state::<App>() {
                 app.save_session();
             }
@@ -958,9 +1175,14 @@ mod tests {
                    [7][Info   ]PawnIO initialized successully\n";
         let lines = interesting_log_lines(log);
         assert!(lines.iter().any(|l| l.contains("OpenRGB v1.1")));
-        assert!(lines.iter().any(|l| l.contains("Registering RGB controller ENE DRAM")));
+        assert!(lines
+            .iter()
+            .any(|l| l.contains("Registering RGB controller ENE DRAM")));
         assert!(lines.iter().any(|l| l.contains("PawnIO")));
-        assert_eq!(lines.iter().filter(|l| l.contains("consecutive")).count(), 2);
+        assert_eq!(
+            lines.iter().filter(|l| l.contains("consecutive")).count(),
+            2
+        );
         assert!(!lines.iter().any(|l| l.contains("No response")));
 
         if let Ok(path) = std::env::var("LUMORA_SAMPLE_LOG") {

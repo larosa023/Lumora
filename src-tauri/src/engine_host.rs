@@ -80,11 +80,15 @@ fn hidden(cmd: &mut Command) -> &mut Command {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
-    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
 }
 
 fn quiet_ok(program: &str, args: &[&str]) -> bool {
-    hidden(&mut Command::new(program).args(args)).status().is_ok_and(|s| s.success())
+    hidden(&mut Command::new(program).args(args))
+        .status()
+        .is_ok_and(|s| s.success())
 }
 
 pub fn port_open() -> bool {
@@ -97,17 +101,23 @@ fn openrgb_exe(engine_dir: &Path) -> PathBuf {
 }
 
 fn read_version(engine_dir: &Path) -> Option<String> {
-    std::fs::read_to_string(engine_dir.join("VERSION")).ok().map(|s| s.trim().to_string())
+    std::fs::read_to_string(engine_dir.join("VERSION"))
+        .ok()
+        .map(|s| s.trim().to_string())
 }
 
 /// Where full-access mode installs the engine.
 pub fn installed_dir() -> PathBuf {
-    let base = std::env::var_os("ProgramFiles").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Program Files"));
+    let base = std::env::var_os("ProgramFiles")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Program Files"));
     base.join("Lumora Engine")
 }
 
 fn installed_config_dir() -> PathBuf {
-    let base = std::env::var_os("ProgramData").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
+    let base = std::env::var_os("ProgramData")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"));
     base.join("Lumora").join("openrgb")
 }
 
@@ -125,12 +135,20 @@ fn server_args(config: &Path) -> Vec<String> {
 }
 
 impl EngineHost {
-    pub fn new(resource_dir: Option<PathBuf>, config_dir: PathBuf, on_change: impl Fn(EngineStatus) + Send + Sync + 'static) -> Arc<Self> {
+    pub fn new(
+        resource_dir: Option<PathBuf>,
+        config_dir: PathBuf,
+        on_change: impl Fn(EngineStatus) + Send + Sync + 'static,
+    ) -> Arc<Self> {
         let dir = resource_dir
             .map(|r| r.join("engine"))
             .filter(|d| cfg!(windows) && openrgb_exe(d).is_file());
         let status = EngineStatus {
-            mode: if dir.is_some() { EngineMode::Standard } else { EngineMode::External },
+            mode: if dir.is_some() {
+                EngineMode::Standard
+            } else {
+                EngineMode::External
+            },
             bundled: dir.is_some(),
             full_access: FullAccess::Unsupported,
             version: dir.as_deref().and_then(read_version),
@@ -171,9 +189,13 @@ impl EngineHost {
     }
 
     pub fn full_access(&self) -> FullAccess {
-        let Some(dir) = &self.dir else { return FullAccess::Unsupported };
+        let Some(dir) = &self.dir else {
+            return FullAccess::Unsupported;
+        };
         let installed = installed_dir();
-        if !openrgb_exe(&installed).is_file() || !quiet_ok("schtasks", &["/query", "/tn", TASK_NAME]) {
+        if !openrgb_exe(&installed).is_file()
+            || !quiet_ok("schtasks", &["/query", "/tn", TASK_NAME])
+        {
             return FullAccess::Off;
         }
         if read_version(&installed) != read_version(dir) {
@@ -209,7 +231,8 @@ impl EngineHost {
             self.set_status(|s| {
                 s.mode = EngineMode::Full;
                 s.full_access = access;
-                s.problem = (!ok).then(|| "Couldn't start the hardware engine with full access".to_string());
+                s.problem = (!ok)
+                    .then(|| "Couldn't start the hardware engine with full access".to_string());
             });
             return;
         }
@@ -226,12 +249,19 @@ impl EngineHost {
         std::fs::create_dir_all(&self.config_dir)?;
         prepare_engine_config(&self.config_dir);
         let exe = openrgb_exe(dir);
-        hidden(Command::new(&exe).args(server_args(&self.config_dir)).current_dir(exe.parent().unwrap())).spawn()
+        hidden(
+            Command::new(&exe)
+                .args(server_args(&self.config_dir))
+                .current_dir(exe.parent().unwrap()),
+        )
+        .spawn()
     }
 
     fn ensure_child(&self) {
         let mut child = self.child.lock().unwrap();
-        let running = child.as_mut().is_some_and(|c| matches!(c.try_wait(), Ok(None)));
+        let running = child
+            .as_mut()
+            .is_some_and(|c| matches!(c.try_wait(), Ok(None)));
         if running || !self.wanted.load(Ordering::SeqCst) {
             return;
         }
@@ -248,7 +278,9 @@ impl EngineHost {
             }
             Err(e) => {
                 drop(child);
-                self.set_status(|s| s.problem = Some(format!("Couldn't start the hardware engine: {e}")));
+                self.set_status(|s| {
+                    s.problem = Some(format!("Couldn't start the hardware engine: {e}"))
+                });
             }
         }
     }
@@ -265,16 +297,31 @@ impl EngineHost {
             let mut started = Instant::now();
             loop {
                 std::thread::sleep(Duration::from_secs(3));
-                if !host.wanted.load(Ordering::SeqCst) || host.status().mode != EngineMode::Standard {
+                if !host.wanted.load(Ordering::SeqCst) || host.status().mode != EngineMode::Standard
+                {
                     continue;
                 }
-                let exited = host.child.lock().unwrap().as_mut().is_some_and(|c| !matches!(c.try_wait(), Ok(None)));
+                let exited = host
+                    .child
+                    .lock()
+                    .unwrap()
+                    .as_mut()
+                    .is_some_and(|c| !matches!(c.try_wait(), Ok(None)));
                 if !exited {
                     continue;
                 }
-                quick_exits = if started.elapsed() < Duration::from_secs(20) { quick_exits + 1 } else { 0 };
+                quick_exits = if started.elapsed() < Duration::from_secs(20) {
+                    quick_exits + 1
+                } else {
+                    0
+                };
                 if quick_exits >= 4 {
-                    host.set_status(|s| s.problem = Some("The hardware engine keeps stopping. Restart Lumora to try again.".into()));
+                    host.set_status(|s| {
+                        s.problem = Some(
+                            "The hardware engine keeps stopping. Restart Lumora to try again."
+                                .into(),
+                        )
+                    });
                     continue;
                 }
                 *host.child.lock().unwrap() = None;
@@ -300,24 +347,37 @@ impl EngineHost {
     /// Runs the elevated helper (one Windows permission prompt) for `action`
     /// (`install` or `remove`).
     fn run_elevated(&self, action: &str) -> Result<(), String> {
-        let dir = self.dir.as_ref().ok_or("This version of Lumora doesn't include the hardware engine")?;
+        let dir = self
+            .dir
+            .as_ref()
+            .ok_or("This version of Lumora doesn't include the hardware engine")?;
         let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let result = std::env::temp_dir().join(format!("lumora-elevated-{}.txt", std::process::id()));
+        let result =
+            std::env::temp_dir().join(format!("lumora-elevated-{}.txt", std::process::id()));
         let _ = std::fs::remove_file(&result);
         let user = format!(
             "{}\\{}",
             std::env::var("USERDOMAIN").unwrap_or_default(),
             std::env::var("USERNAME").unwrap_or_default()
         );
-        let args = format!("{ELEVATED_FLAG} {action} \"{}\" \"{}\" \"{}\"", dir.display(), result.display(), user);
+        let args = format!(
+            "{ELEVATED_FLAG} {action} \"{}\" \"{}\" \"{}\"",
+            dir.display(),
+            result.display(),
+            user
+        );
         // The standard Windows permission prompt, straight from the OS.
         let outcome = lumora_core::system::run_as_admin(&exe, &args);
         let detail = std::fs::read_to_string(&result).unwrap_or_default();
         let _ = std::fs::remove_file(&result);
         match outcome {
             Ok(0) => Ok(()),
-            Err(lumora_core::system::ElevateError::Declined) => Err("Windows didn't give permission, so nothing changed".into()),
-            Err(lumora_core::system::ElevateError::Failed(code)) => Err(format!("Couldn't ask Windows for permission (error {code})")),
+            Err(lumora_core::system::ElevateError::Declined) => {
+                Err("Windows didn't give permission, so nothing changed".into())
+            }
+            Err(lumora_core::system::ElevateError::Failed(code)) => Err(format!(
+                "Couldn't ask Windows for permission (error {code})"
+            )),
             Ok(_) if !detail.trim().is_empty() => Err(detail.trim().to_string()),
             Ok(_) => Err("The setup didn't finish. Nothing was changed.".into()),
         }
@@ -376,7 +436,8 @@ fn plain_path(p: &Path) -> PathBuf {
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {
-    a.to_string_lossy().eq_ignore_ascii_case(&b.to_string_lossy())
+    a.to_string_lossy()
+        .eq_ignore_ascii_case(&b.to_string_lossy())
 }
 
 /// OpenRGB detectors Lumora keeps off, because Lumora drives those devices
@@ -420,16 +481,28 @@ impl Drop for EngineHost {
 // runs before any window exists, does its job and exits.
 
 fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 fn task_xml(user: &str, exe: &Path, args: &[String]) -> String {
     let args = args
         .iter()
-        .map(|a| if a.contains(' ') { format!("\"{a}\"") } else { a.clone() })
+        .map(|a| {
+            if a.contains(' ') {
+                format!("\"{a}\"")
+            } else {
+                a.clone()
+            }
+        })
         .collect::<Vec<_>>()
         .join(" ");
-    let workdir = exe.parent().map(|p| p.display().to_string()).unwrap_or_default();
+    let workdir = exe
+        .parent()
+        .map(|p| p.display().to_string())
+        .unwrap_or_default();
     format!(
         r#"<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
@@ -512,7 +585,9 @@ fn stop_installed_engine() {
     let exe = openrgb_exe(&installed_dir());
     // Only processes running the installed copy, by path.
     for p in lumora_core::system::processes() {
-        if p.name == "openrgb.exe" && lumora_core::system::process_path(p.pid).is_some_and(|path| same_file(&path, &exe)) {
+        if p.name == "openrgb.exe"
+            && lumora_core::system::process_path(p.pid).is_some_and(|path| same_file(&path, &exe))
+        {
             lumora_core::system::kill(p.pid);
         }
     }
@@ -525,7 +600,13 @@ fn install_pawnio(engine: &Path) -> Result<(), String> {
         if !setup.is_file() {
             return Err("The PawnIO driver installer is missing from this copy of Lumora".into());
         }
-        let ok = hidden(Command::new(&setup).args(["-install", "-silent"]).current_dir(engine)).status().is_ok_and(|s| s.success());
+        let ok = hidden(
+            Command::new(&setup)
+                .args(["-install", "-silent"])
+                .current_dir(engine),
+        )
+        .status()
+        .is_ok_and(|s| s.success());
         if !ok && !lumora_core::system::service_exists("PawnIO") {
             return Err("Couldn't install the PawnIO driver".into());
         }
@@ -535,11 +616,27 @@ fn install_pawnio(engine: &Path) -> Result<(), String> {
 
 /// Registers `exe args` to start with admin rights at every sign-in, and
 /// starts it now.
-fn register_task(name: &str, user: &str, exe: &Path, args: &[String], what: &str) -> Result<(), String> {
+fn register_task(
+    name: &str,
+    user: &str,
+    exe: &Path,
+    args: &[String],
+    what: &str,
+) -> Result<(), String> {
     let xml = task_xml(user, exe, args);
     let xml_path = std::env::temp_dir().join(format!("lumora-task-{}.xml", std::process::id()));
     std::fs::write(&xml_path, utf16_with_bom(&xml)).map_err(|e| e.to_string())?;
-    let created = quiet_ok("schtasks", &["/create", "/tn", name, "/xml", &xml_path.display().to_string(), "/f"]);
+    let created = quiet_ok(
+        "schtasks",
+        &[
+            "/create",
+            "/tn",
+            name,
+            "/xml",
+            &xml_path.display().to_string(),
+            "/f",
+        ],
+    );
     let _ = std::fs::remove_file(&xml_path);
     if !created {
         return Err(format!("Couldn't register {what} to start at sign-in"));
@@ -556,7 +653,9 @@ fn stop_sensors() {
     let _ = quiet_ok("schtasks", &["/end", "/tn", SENSORS_TASK]);
     let exe = sensors_exe(&installed_dir());
     for p in lumora_core::system::processes() {
-        if p.name == "lumora-sensors.exe" && lumora_core::system::process_path(p.pid).is_some_and(|path| same_file(&path, &exe)) {
+        if p.name == "lumora-sensors.exe"
+            && lumora_core::system::process_path(p.pid).is_some_and(|path| same_file(&path, &exe))
+        {
             lumora_core::system::kill(p.pid);
         }
     }
@@ -573,10 +672,18 @@ fn elevated_sensors(engine: &Path, user: &str) -> Result<(), String> {
     stop_sensors();
     let target = installed_dir().join("sensors");
     if target.exists() {
-        std::fs::remove_dir_all(&target).map_err(|e| format!("Couldn't replace the old CPU temperature helper: {e}"))?;
+        std::fs::remove_dir_all(&target)
+            .map_err(|e| format!("Couldn't replace the old CPU temperature helper: {e}"))?;
     }
-    copy_dir(&engine.join("sensors"), &target).map_err(|e| format!("Couldn't copy the CPU temperature helper: {e}"))?;
-    register_task(SENSORS_TASK, user, &sensors_exe(&installed_dir()), &[], "the CPU temperature helper")
+    copy_dir(&engine.join("sensors"), &target)
+        .map_err(|e| format!("Couldn't copy the CPU temperature helper: {e}"))?;
+    register_task(
+        SENSORS_TASK,
+        user,
+        &sensors_exe(&installed_dir()),
+        &[],
+        "the CPU temperature helper",
+    )
 }
 
 fn elevated_install(engine: &Path, user: &str) -> Result<(), String> {
@@ -588,9 +695,11 @@ fn elevated_install(engine: &Path, user: &str) -> Result<(), String> {
     stop_sensors();
     let target = installed_dir();
     if target.exists() {
-        std::fs::remove_dir_all(&target).map_err(|e| format!("Couldn't replace the old engine: {e}"))?;
+        std::fs::remove_dir_all(&target)
+            .map_err(|e| format!("Couldn't replace the old engine: {e}"))?;
     }
-    copy_dir(&engine.join("openrgb"), &target.join("openrgb")).map_err(|e| format!("Couldn't copy the engine: {e}"))?;
+    copy_dir(&engine.join("openrgb"), &target.join("openrgb"))
+        .map_err(|e| format!("Couldn't copy the engine: {e}"))?;
     if engine.join("VERSION").is_file() {
         let _ = std::fs::copy(engine.join("VERSION"), target.join("VERSION"));
     }
@@ -599,7 +708,13 @@ fn elevated_install(engine: &Path, user: &str) -> Result<(), String> {
     prepare_engine_config(&config);
 
     // 3. Start it elevated at every sign-in.
-    register_task(TASK_NAME, user, &openrgb_exe(&target), &server_args(&config), "the engine")?;
+    register_task(
+        TASK_NAME,
+        user,
+        &openrgb_exe(&target),
+        &server_args(&config),
+        "the engine",
+    )?;
 
     // 4. The CPU temperature helper rides along when this copy has it.
     if engine.join("sensors").join("lumora-sensors.exe").is_file() {
@@ -612,14 +727,21 @@ fn elevated_install(engine: &Path, user: &str) -> Result<(), String> {
 fn msi_log_errors(path: &Path) -> Option<String> {
     let bytes = std::fs::read(path).ok()?;
     let text = if bytes.starts_with(&[0xFF, 0xFE]) {
-        let words: Vec<u16> = bytes[2..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let words: Vec<u16> = bytes[2..]
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .collect();
         String::from_utf16_lossy(&words)
     } else {
         String::from_utf8_lossy(&bytes).into_owned()
     };
     let lines: Vec<&str> = text
         .lines()
-        .filter(|l| l.contains("Error 1") || l.contains("Error 2") || l.contains("CustomAction") && l.contains("returned actual error"))
+        .filter(|l| {
+            l.contains("Error 1")
+                || l.contains("Error 2")
+                || l.contains("CustomAction") && l.contains("returned actual error")
+        })
         .map(str::trim)
         .collect();
     let picked: Vec<&str> = lines.iter().rev().take(2).rev().copied().collect();
@@ -645,14 +767,22 @@ fn elevated_cooler_driver(engine: &Path, user: &str) -> Result<(), String> {
             // paths apps are often given for their own folder (error 1619),
             // so it runs from a plain copy in the temp folder.
             let copy = plain_path(&std::env::temp_dir()).join("lumora-usbdk.msi");
-            std::fs::copy(&msi, &copy).map_err(|e| format!("Couldn't prepare the UsbDk installer: {e}"))?;
+            std::fs::copy(&msi, &copy)
+                .map_err(|e| format!("Couldn't prepare the UsbDk installer: {e}"))?;
             let msi = copy.display().to_string();
             let log = plain_path(&std::env::temp_dir()).join("lumora-usbdk-install.log");
             let log_arg = log.display().to_string();
-            let code = hidden(Command::new("msiexec").args(["/i", msi.as_str(), "/qn", "/norestart", "/l*v", log_arg.as_str()]))
-                .status()
-                .ok()
-                .and_then(|s| s.code());
+            let code = hidden(Command::new("msiexec").args([
+                "/i",
+                msi.as_str(),
+                "/qn",
+                "/norestart",
+                "/l*v",
+                log_arg.as_str(),
+            ]))
+            .status()
+            .ok()
+            .and_then(|s| s.code());
             let _ = std::fs::remove_file(&copy);
             // 3010 and 1641: installed, a restart finishes the job.
             if matches!(code, Some(0 | 3010 | 1641)) || usbdk_installed() {
@@ -660,11 +790,19 @@ fn elevated_cooler_driver(engine: &Path, user: &str) -> Result<(), String> {
             } else {
                 let code = code.unwrap_or(-1);
                 let why = match code {
-                    1618 => " Another installation is running; try again when it finishes.".to_string(),
-                    1625 | 1643 => " A Windows policy blocks driver installs on this PC.".to_string(),
-                    _ => msi_log_errors(&log).map(|e| format!(" Windows says: {e}")).unwrap_or_default(),
+                    1618 => {
+                        " Another installation is running; try again when it finishes.".to_string()
+                    }
+                    1625 | 1643 => {
+                        " A Windows policy blocks driver installs on this PC.".to_string()
+                    }
+                    _ => msi_log_errors(&log)
+                        .map(|e| format!(" Windows says: {e}"))
+                        .unwrap_or_default(),
                 };
-                Err(format!("Couldn't install the UsbDk driver (code {code}).{why}"))
+                Err(format!(
+                    "Couldn't install the UsbDk driver (code {code}).{why}"
+                ))
             }
         }
     };
@@ -683,7 +821,8 @@ fn elevated_remove() -> Result<(), String> {
     let _ = quiet_ok("schtasks", &["/delete", "/tn", TASK_NAME, "/f"]);
     let dir = installed_dir();
     if dir.exists() {
-        std::fs::remove_dir_all(&dir).map_err(|e| format!("Couldn't remove the engine folder: {e}"))?;
+        std::fs::remove_dir_all(&dir)
+            .map_err(|e| format!("Couldn't remove the engine folder: {e}"))?;
     }
     Ok(())
 }
@@ -723,7 +862,11 @@ mod tests {
 
     #[test]
     fn task_definition_is_sane() {
-        let xml = task_xml(r"PC\Someone", Path::new(r"C:\Program Files\Lumora Engine\openrgb\OpenRGB.exe"), &server_args(Path::new(r"C:\ProgramData\Lumora\openrgb")));
+        let xml = task_xml(
+            r"PC\Someone",
+            Path::new(r"C:\Program Files\Lumora Engine\openrgb\OpenRGB.exe"),
+            &server_args(Path::new(r"C:\ProgramData\Lumora\openrgb")),
+        );
         assert!(xml.contains("<RunLevel>HighestAvailable</RunLevel>"));
         assert!(xml.contains("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>"));
         assert!(xml.contains("--server-host 127.0.0.1 --server-port 6742 --noautoconnect --config"));
@@ -744,7 +887,8 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("OpenRGB.json"), r#"{"Detectors":{"detectors":{"Corsair Hydro Series":true,"ENE SMBus DRAM":true}},"Theme":{"theme":"dark"}}"#).unwrap();
         prepare_engine_config(&dir);
-        let v: serde_json::Value = serde_json::from_slice(&std::fs::read(dir.join("OpenRGB.json")).unwrap()).unwrap();
+        let v: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(dir.join("OpenRGB.json")).unwrap()).unwrap();
         assert_eq!(v["Detectors"]["detectors"]["Corsair Hydro Series"], false);
         assert_eq!(v["Detectors"]["detectors"]["ENE SMBus DRAM"], true);
         assert_eq!(v["Theme"]["theme"], "dark");
@@ -753,8 +897,17 @@ mod tests {
 
     #[test]
     fn plain_paths_drop_the_long_prefix() {
-        assert_eq!(super::plain_path(Path::new(r"\\?\C:\Users\a\engine")), PathBuf::from(r"C:\Users\a\engine"));
-        assert_eq!(super::plain_path(Path::new(r"\\?\UNC\srv\share\x")), PathBuf::from(r"\\srv\share\x"));
-        assert_eq!(super::plain_path(Path::new(r"C:\plain")), PathBuf::from(r"C:\plain"));
+        assert_eq!(
+            super::plain_path(Path::new(r"\\?\C:\Users\a\engine")),
+            PathBuf::from(r"C:\Users\a\engine")
+        );
+        assert_eq!(
+            super::plain_path(Path::new(r"\\?\UNC\srv\share\x")),
+            PathBuf::from(r"\\srv\share\x")
+        );
+        assert_eq!(
+            super::plain_path(Path::new(r"C:\plain")),
+            PathBuf::from(r"C:\plain")
+        );
     }
 }

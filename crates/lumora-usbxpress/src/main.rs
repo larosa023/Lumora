@@ -25,10 +25,18 @@ fn main() {
         let Some(key_file) = key_file else { return };
         // Leave when Lumora does (it passes its process id), so no copy is
         // left holding the cooler or blocking an update's installer.
-        if let Some(parent) = args.iter().position(|a| a == "--parent").and_then(|i| args.get(i + 1)).and_then(|p| p.parse::<u32>().ok()) {
+        if let Some(parent) = args
+            .iter()
+            .position(|a| a == "--parent")
+            .and_then(|i| args.get(i + 1))
+            .and_then(|p| p.parse::<u32>().ok())
+        {
             std::thread::spawn(move || loop {
                 std::thread::sleep(std::time::Duration::from_secs(2));
-                if !lumora_core::system::processes().iter().any(|p| p.pid == parent) {
+                if !lumora_core::system::processes()
+                    .iter()
+                    .any(|p| p.pid == parent)
+                {
                     std::process::exit(0);
                 }
             });

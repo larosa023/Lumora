@@ -216,7 +216,10 @@ impl Driver for HydroPro {
         if m.len() < 5 {
             return Err(timeout("short temperature reply"));
         }
-        let liquid = m[3] as f32 + m[4] as f32 / 10.0;
+        // A reply to some other command (or a nonsense value) isn't a
+        // reading: leave it out and the last good one carries over.
+        let liquid = Some(m[3] as f32 + m[4] as f32 / 10.0)
+            .filter(|c| m[0] == CMD_LIQUID && (5.0..80.0).contains(c));
 
         let mut fans = Vec::new();
         for i in 0..self.model.fans {
@@ -236,7 +239,7 @@ impl Driver for HydroPro {
 
         let avg = (!fans.is_empty()).then(|| fans.iter().sum::<u32>() / fans.len() as u32);
         Ok(CoolerStatus {
-            liquid_c: Some(liquid),
+            liquid_c: liquid,
             pump_rpm: pump,
             pump_duty: None,
             fan_rpm: avg,

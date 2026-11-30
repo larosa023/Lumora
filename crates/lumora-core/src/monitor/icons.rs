@@ -54,7 +54,14 @@ mod imp {
         }
         let mut info: BITMAP = unsafe { std::mem::zeroed() };
         // SAFETY: a BITMAP-sized buffer.
-        if unsafe { GetObjectW(bmp, std::mem::size_of::<BITMAP>() as i32, (&mut info as *mut BITMAP).cast()) } == 0 {
+        if unsafe {
+            GetObjectW(
+                bmp,
+                std::mem::size_of::<BITMAP>() as i32,
+                (&mut info as *mut BITMAP).cast(),
+            )
+        } == 0
+        {
             return None;
         }
         let (w, h) = (info.bmWidth.max(0) as u32, info.bmHeight.max(0) as u32);
@@ -73,7 +80,17 @@ mod imp {
         };
         let mut buf = vec![0u8; (w * h * 4) as usize];
         // SAFETY: a buffer of w*h 32-bit pixels, as asked for.
-        let rows = unsafe { GetDIBits(dc, bmp, 0, h, buf.as_mut_ptr().cast(), &mut bi, DIB_RGB_COLORS) };
+        let rows = unsafe {
+            GetDIBits(
+                dc,
+                bmp,
+                0,
+                h,
+                buf.as_mut_ptr().cast(),
+                &mut bi,
+                DIB_RGB_COLORS,
+            )
+        };
         (rows > 0).then_some((buf, w, h))
     }
 
@@ -85,7 +102,13 @@ mod imp {
         let mut sfi: SHFILEINFOW = unsafe { std::mem::zeroed() };
         // SAFETY: a valid path and a SHFILEINFOW-sized buffer.
         let ok = unsafe {
-            SHGetFileInfoW(p.as_ptr(), 0, &mut sfi, std::mem::size_of::<SHFILEINFOW>() as u32, SHGFI_ICON | SHGFI_LARGEICON)
+            SHGetFileInfoW(
+                p.as_ptr(),
+                0,
+                &mut sfi,
+                std::mem::size_of::<SHFILEINFOW>() as u32,
+                SHGFI_ICON | SHGFI_LARGEICON,
+            )
         };
         if ok == 0 || sfi.hIcon.is_null() {
             return None;
@@ -98,7 +121,9 @@ mod imp {
             // SAFETY: a memory DC for reading the bitmaps, deleted below.
             let dc = unsafe { CreateCompatibleDC(std::ptr::null_mut()) };
             if let Some((color, w, h)) = pixels(dc, ii.hbmColor) {
-                let mask = pixels(dc, ii.hbmMask).filter(|(_, mw, mh)| *mw == w && *mh == h).map(|m| m.0);
+                let mask = pixels(dc, ii.hbmMask)
+                    .filter(|(_, mw, mh)| *mw == w && *mh == h)
+                    .map(|m| m.0);
                 let rgba = bgra_to_rgba(&color, mask.as_deref());
                 out = png(&rgba, w, h);
             }
@@ -135,7 +160,10 @@ mod tests {
         let rgba = bgra_to_rgba(&[255, 0, 0, 255, 0, 0, 0, 0], None);
         assert_eq!(rgba, vec![0, 0, 255, 255, 0, 0, 0, 0]);
         // No alpha anywhere: the mask decides.
-        let rgba = bgra_to_rgba(&[255, 0, 0, 0, 0, 255, 0, 0], Some(&[0, 0, 0, 0, 255, 255, 255, 0]));
+        let rgba = bgra_to_rgba(
+            &[255, 0, 0, 0, 0, 255, 0, 0],
+            Some(&[0, 0, 0, 0, 255, 255, 255, 0]),
+        );
         assert_eq!(rgba[3], 255);
         assert_eq!(rgba[7], 0);
         let png = png(&[0u8; 32 * 32 * 4], 32, 32).unwrap();
