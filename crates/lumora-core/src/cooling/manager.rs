@@ -145,6 +145,10 @@ struct Shared {
     wake: Condvar,
     stop: AtomicBool,
     listener: Listener,
+    /// How long the last and the slowest pass over the coolers took (ms),
+    /// for the troubleshooting report.
+    pass_ms: std::sync::atomic::AtomicU64,
+    slowest_ms: std::sync::atomic::AtomicU64,
 }
 
 impl Shared {
@@ -239,6 +243,8 @@ impl CoolingManager {
             wake: Condvar::new(),
             stop: AtomicBool::new(false),
             listener,
+            pass_ms: Default::default(),
+            slowest_ms: Default::default(),
         });
         let s = shared.clone();
         let thread = thread::Builder::new()
@@ -253,6 +259,14 @@ impl CoolingManager {
 
     pub fn views(&self) -> Vec<CoolerView> {
         views(&self.shared.lock())
+    }
+
+    /// (last, slowest) time one pass over the coolers took, in ms.
+    pub fn pass_times(&self) -> (u64, u64) {
+        (
+            self.shared.pass_ms.load(Ordering::Relaxed),
+            self.shared.slowest_ms.load(Ordering::Relaxed),
+        )
     }
 
     pub fn configs(&self) -> BTreeMap<String, CoolerConfig> {
@@ -839,6 +853,9 @@ fn run(shared: Arc<Shared>, mut backend: Box<dyn Backend>, owner_check: OwnerChe
                 *r = runtime;
             }
         }
+        let took = now.elapsed().as_millis() as u64;
+        shared.pass_ms.store(took, Ordering::Relaxed);
+        shared.slowest_ms.fetch_max(took, Ordering::Relaxed);
         // Only touch the shared reading when this manager owns it.
         if liquid.is_some() || published {
             temps::set("liquid", liquid);

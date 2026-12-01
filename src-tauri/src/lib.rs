@@ -509,6 +509,7 @@ async fn diagnostic_report(
         let _ = writeln!(r, "Switched off: {}", off.join(", "));
     }
     {
+        let pass_times = cooling.pass_times();
         let cooling = cooling.views();
         let cpu = lumora_core::temps::cpu::status();
         let _ = writeln!(
@@ -541,6 +542,11 @@ async fn diagnostic_report(
                 );
             }
         }
+        let _ = writeln!(
+            r,
+            "Cooling pass: last {} ms, slowest {} ms",
+            pass_times.0, pass_times.1
+        );
         if cooling.is_empty() {
             let _ = writeln!(r, "(none found)");
         }

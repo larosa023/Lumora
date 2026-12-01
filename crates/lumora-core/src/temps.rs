@@ -12,6 +12,17 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 const STALE_AFTER: Duration = Duration::from_secs(8);
+/// The liquid moves slowly and some coolers answer slowly: its reading stays
+/// good for longer, so a slow pass doesn't make it blink out.
+const LIQUID_STALE_AFTER: Duration = Duration::from_secs(30);
+
+fn stale_after(source: &str) -> Duration {
+    if source == "liquid" {
+        LIQUID_STALE_AFTER
+    } else {
+        STALE_AFTER
+    }
+}
 
 fn registry() -> &'static Mutex<HashMap<String, (f32, Instant)>> {
     static R: OnceLock<Mutex<HashMap<String, (f32, Instant)>>> = OnceLock::new();
@@ -33,7 +44,7 @@ pub fn set(source: &str, celsius: Option<f32>) {
 pub fn get(source: &str) -> Option<f32> {
     let r = registry().lock().unwrap_or_else(|e| e.into_inner());
     r.get(source)
-        .filter(|(_, at)| at.elapsed() < STALE_AFTER)
+        .filter(|(_, at)| at.elapsed() < stale_after(source))
         .map(|(c, _)| *c)
 }
 
@@ -103,7 +114,7 @@ pub fn all() -> Vec<TempReading> {
     let r = registry().lock().unwrap_or_else(|e| e.into_inner());
     let mut v: Vec<TempReading> = r
         .iter()
-        .filter(|(_, (_, at))| at.elapsed() < STALE_AFTER)
+        .filter(|(k, (_, at))| at.elapsed() < stale_after(k))
         .map(|(s, (c, _))| TempReading {
             source: s.clone(),
             celsius: *c,

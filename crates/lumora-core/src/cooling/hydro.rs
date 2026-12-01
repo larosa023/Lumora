@@ -70,7 +70,15 @@ pub struct HydroPro {
     link: Box<dyn Link>,
     pub model: &'static HydroModel,
     firmware: Option<String>,
+    /// Fan speeds, pump mode and pump speed from the last full read: they're
+    /// read every few passes, the liquid every pass (each question to the
+    /// cooler is a round trip, and a slow cooler held everything else up).
+    extras: Option<(Vec<u32>, Option<String>, Option<u32>)>,
+    reads: u32,
 }
+
+/// The full set of readings is asked for every this many passes.
+const FULL_READ_EVERY: u32 = 3;
 
 fn timeout(what: &str) -> io::Error {
     io::Error::new(
@@ -177,6 +185,8 @@ impl HydroPro {
             link,
             model,
             firmware: None,
+            extras: None,
+            reads: 0,
         }
     }
 
@@ -221,21 +231,26 @@ impl Driver for HydroPro {
         let liquid = Some(m[3] as f32 + m[4] as f32 / 10.0)
             .filter(|c| m[0] == CMD_LIQUID && (5.0..80.0).contains(c));
 
-        let mut fans = Vec::new();
-        for i in 0..self.model.fans {
-            let m = self.post(&[CMD_FAN_SPEED, i])?;
-            if m.len() >= 6 && m[3] == i {
-                fans.push(u16::from_be_bytes([m[4], m[5]]) as u32);
+        self.reads = self.reads.wrapping_add(1);
+        if self.extras.is_none() || self.reads % FULL_READ_EVERY == 0 {
+            let mut fans = Vec::new();
+            for i in 0..self.model.fans {
+                let m = self.post(&[CMD_FAN_SPEED, i])?;
+                if m.len() >= 6 && m[3] == i {
+                    fans.push(u16::from_be_bytes([m[4], m[5]]) as u32);
+                }
             }
+            let m = self.post(&[CMD_PUMP_MODE])?;
+            let mode = m
+                .get(3)
+                .filter(|_| m.first() == Some(&CMD_PUMP_MODE))
+                .and_then(|&i| PUMP_MODES.get(i as usize))
+                .map(|s| s.to_string());
+            let m = self.post(&[CMD_PUMP_SPEED])?;
+            let pump = (m.len() >= 5).then(|| u16::from_be_bytes([m[3], m[4]]) as u32);
+            self.extras = Some((fans, mode, pump));
         }
-
-        let m = self.post(&[CMD_PUMP_MODE])?;
-        let mode = m
-            .get(3)
-            .and_then(|&i| PUMP_MODES.get(i as usize))
-            .map(|s| s.to_string());
-        let m = self.post(&[CMD_PUMP_SPEED])?;
-        let pump = (m.len() >= 5).then(|| u16::from_be_bytes([m[3], m[4]]) as u32);
+        let (fans, mode, pump) = self.extras.clone().unwrap_or_default();
 
         let avg = (!fans.is_empty()).then(|| fans.iter().sum::<u32>() / fans.len() as u32);
         Ok(CoolerStatus {
@@ -253,6 +268,8 @@ impl Driver for HydroPro {
     }
 
     fn set_speed(&mut self, channel: &str, setting: &SpeedSetting) -> io::Result<()> {
+        // Show the change on the next read.
+        self.extras = None;
         match channel {
             "pump" => {
                 self.post(&[CMD_SET_PUMP_MODE, pump_mode(setting)])?;

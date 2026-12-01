@@ -315,6 +315,8 @@ pub struct GpuFans {
     nvml: Option<Nvml>,
     /// Lumora set a speed (rather than leaving the driver in charge).
     manual: bool,
+    /// The speed it set.
+    duty: Option<u8>,
 }
 
 impl GpuFans {
@@ -328,6 +330,7 @@ impl GpuFans {
             setter,
             nvml: None,
             manual: false,
+            duty: None,
         }
     }
 
@@ -369,9 +372,11 @@ impl Driver for GpuFans {
     }
 
     fn status(&mut self) -> io::Result<CoolerStatus> {
-        if self.manual {
-            // Tells the helper Lumora is still running the fans.
-            self.send("gpukeep")?;
+        if let (true, Some(duty)) = (self.manual, self.duty) {
+            // Sets the speed again rather than just saying "still here": if
+            // Lumora was ever slow enough for the helper to hand the fans
+            // back to the driver (which can stop them), this takes them back.
+            self.send(&format!("gpufan {duty}"))?;
         }
         let n = self
             .nvml
@@ -408,10 +413,12 @@ impl Driver for GpuFans {
                 let duty = (*duty).clamp(self.model.min_duty, 100);
                 self.send(&format!("gpufan {duty}"))?;
                 self.manual = true;
+                self.duty = Some(duty);
             }
             _ => {
                 self.send("gpuauto")?;
                 self.manual = false;
+                self.duty = None;
             }
         }
         Ok(())
