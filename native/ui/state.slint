@@ -1,0 +1,198 @@
+// What Rust tells the window, and what the window tells Rust.
+
+export struct NavRow {
+    // "group" (a heading), "item" (a page) or "overlay" (the overlay switch).
+    kind: string,
+    id: string,
+    name: string,
+    icon: string,
+    badge: string,
+    badge-muted: bool,
+    // A live dot in the device's color.
+    has-glow: bool,
+    glow: color,
+    unsupported: bool,
+    // Group headings: whether the group can fold and is folded.
+    foldable: bool,
+    folded: bool,
+    checked: bool,
+}
+
+export struct DeviceCard {
+    id: string,
+    name: string,
+    image: image,
+    x: length,
+    y: length,
+    w: length,
+    h: length,
+    badge: string,
+    badge-muted: bool,
+    hands-off: bool,
+}
+
+export struct EffectTile {
+    id: string,
+    name: string,
+    desc: string,
+    image: image,
+}
+
+export struct ColorChip {
+    color: color,
+    hex: string,
+}
+
+export struct ZoneRow {
+    index: int,
+    name: string,
+    count: int,
+    min: int,
+    max: int,
+}
+
+export struct ProfileRow {
+    name: string,
+    swatch: image,
+    active: bool,
+}
+
+export struct ThemeCard {
+    id: string,
+    name: string,
+    bg: color,
+    surface: color,
+    stage: color,
+}
+
+export global App {
+    // ---- Window & title bar
+    in property <string> version;
+    in property <bool> maximized;
+    in property <string> profile-name: "Unsaved";
+    in property <[ProfileRow]> profiles;
+    in property <string> active-profile;
+    in property <bool> profile-modified;
+    in property <bool> lights-on: true;
+    in property <bool> update-ready;
+    in-out property <string> toast;
+    in-out property <bool> settings-open;
+    // The page on show: "" (all devices), a device id, "cooler:…" or "sys:…".
+    in property <string> selected;
+    // "lighting", "cooler" or "system".
+    in property <string> page: "lighting";
+
+    callback drag-window();
+    callback resize-window(string);
+    callback minimize();
+    callback toggle-maximize();
+    callback close-window();
+    callback select(string);
+    callback back();
+    callback forward();
+    callback toggle-power();
+    callback load-profile(string);
+    callback delete-profile(string);
+    callback save-profile(string);
+    callback open-settings();
+    callback open-update();
+    callback toggle-group(string);
+    callback overlay-switch(bool);
+
+    // ---- Sidebar
+    in property <[NavRow]> nav;
+    in property <int> device-count;
+    // "connected", "connecting" or "offline".
+    in property <string> conn-status;
+    in property <string> conn-title;
+    in property <string> conn-detail;
+    in property <string> conn-action;
+    callback conn-action-clicked();
+
+    // ---- Stage (lighting)
+    in property <string> stage-title: "All devices";
+    in property <string> stage-sub;
+    in property <bool> show-add-board;
+    in property <bool> show-sync-all;
+    in property <string> stage-chip;
+    in property <bool> show-follow-all;
+    in property <bool> show-control;
+    in property <bool> control-checked;
+    in property <[DeviceCard]> cards;
+    in property <length> cards-height;
+    in property <bool> single;
+    in property <image> single-image;
+    in property <bool> single-dimmed;
+    in property <string> empty-title;
+    in property <string> empty-text;
+    in property <bool> needs-leds;
+    in property <[ZoneRow]> zones;
+    in property <bool> hands-off;
+    in property <string> hands-off-title;
+    in property <string> hands-off-text;
+    out property <length> stage-width;
+    out property <length> stage-height;
+    callback stage-resized(length, length);
+    callback add-board();
+    callback sync-all();
+    callback follow-all();
+    callback control-toggled(bool);
+    callback take-control();
+    callback zone-size(int, string);
+
+    // ---- Effects shelf
+    in property <[EffectTile]> tiles;
+    in property <string> effect;
+
+    // ---- Inspector
+    in property <string> effect-name;
+    in property <string> effect-desc;
+    in property <bool> show-colors;
+    in property <[ColorChip]> colors;
+    in property <bool> can-add-color;
+    in property <string> color-hint;
+    in property <bool> show-palettes;
+    in property <bool> show-speed;
+    in-out property <float> speed;
+    in property <bool> show-size;
+    in property <string> size-label: "Size";
+    in-out property <float> size;
+    in property <bool> show-direction;
+    in property <bool> ripple;
+    in property <string> direction;
+    in property <bool> show-temp;
+    in property <string> temp-source;
+    in-out property <float> temp-low;
+    in-out property <float> temp-high;
+    in property <string> temp-now;
+    in property <bool> temp-needs-sensor;
+    in-out property <float> brightness: 100;
+    callback pick-effect(string);
+    callback color-clicked(int, length, length);
+    callback add-color();
+    callback palette(string);
+    callback speed-changed(float, bool);
+    callback size-changed(float, bool);
+    callback direction-picked(string);
+    callback temp-source-picked(string);
+    callback temp-low-changed(float, bool);
+    callback temp-high-changed(float, bool);
+    callback brightness-changed(float, bool);
+    callback setup-cpu-sensor();
+
+    // ---- Color picker
+    in-out property <bool> picker-open;
+    in-out property <length> picker-x;
+    in-out property <length> picker-y;
+    in-out property <float> picker-h;
+    in-out property <float> picker-s;
+    in-out property <float> picker-v;
+    in-out property <string> picker-hex;
+    in property <bool> picker-can-remove;
+    in property <[color]> recent-colors;
+    callback picker-changed(float, float, float);
+    callback picker-hex-entered(string);
+    callback picker-swatch(color);
+    callback picker-remove();
+    callback picker-closed();
+}

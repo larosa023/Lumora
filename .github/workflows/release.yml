@@ -85,11 +85,57 @@ jobs:
           # __VERSION__ is filled in from tauri.conf.json.
           tagName: v__VERSION__
           releaseName: 'Lumora v__VERSION__'
-          releaseBody: 'New here? Download the installer for your system below (Windows: the .exe). Already have Lumora? It offers this update on its own.'
+          releaseBody: 'New here? Download the installer for your system below (Windows: Lumora_…_x64-setup.exe). Already have Lumora? It offers this update on its own. Want to try Lumora Native, the same app drawn natively without WebView2? Install Lumora-Native_…_x64-setup.exe: it sits next to Lumora and shares your settings and profiles.'
           releaseDraft: false
           prerelease: false
           includeUpdaterJson: true
           args: ${{ matrix.args }}
+
+      - name: Lumora Native (Windows)
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json | ConvertFrom-Json).version
+          cargo build --release -p lumora-native
+          if ($LASTEXITCODE -ne 0) { throw "Lumora Native didn't build" }
+          # The program and the same hardware engine Lumora ships.
+          $dist = Join-Path (Get-Location) 'target/native-dist'
+          if (Test-Path $dist) { Remove-Item $dist -Recurse -Force }
+          New-Item -ItemType Directory -Force -Path $dist | Out-Null
+          Copy-Item target/release/lumora-native.exe $dist/
+          Copy-Item src-tauri/engine (Join-Path $dist 'engine') -Recurse
+          # NSIS: on the PATH, the copy Tauri's bundler fetched, or a fresh install.
+          $mk = (Get-Command makensis -ErrorAction SilentlyContinue).Source
+          foreach ($p in @("$env:LOCALAPPDATA\tauri\NSIS\makensis.exe", "${env:ProgramFiles(x86)}\NSIS\makensis.exe", "$env:ProgramFiles\NSIS\makensis.exe")) {
+            if (-not $mk -and (Test-Path $p)) { $mk = $p }
+          }
+          if (-not $mk) {
+            choco install nsis -y --no-progress | Out-Null
+            $mk = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          }
+          $setup = "Lumora-Native_${version}_x64-setup.exe"
+          $out = Join-Path (Get-Location) $setup
+          Push-Location native
+          & $mk /V2 "/DVERSION=$version" "/DSRC=$dist" "/DOUT=$out" installer.nsi
+          $code = $LASTEXITCODE
+          Pop-Location
+          if ($code -ne 0) { throw "makensis failed ($code)" }
+          # Signed with the same key as Lumora's updates.
+          npx tauri signer sign $setup
+          if ($LASTEXITCODE -ne 0) { throw "signing failed" }
+          $sig = (Get-Content "$setup.sig" -Raw).Trim()
+          $feed = [ordered]@{
+            version = $version
+            notes = "Lumora Native $version"
+            pub_date = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+            platforms = @{ 'windows-x86_64' = @{ signature = $sig; url = "https://github.com/larosa023/Lumora/releases/download/v$version/$setup" } }
+          }
+          $feed | ConvertTo-Json -Depth 5 | Set-Content latest-native.json -Encoding utf8NoBOM
+          gh release upload "v$version" $setup latest-native.json --clobber
 
       - name: Attach OpenRGB source (GPL)
         if: matrix.platform == 'windows-latest'

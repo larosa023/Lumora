@@ -1,0 +1,127 @@
+// Lumora Native's main window.
+
+import { Theme } from "theme.slint";
+import { App, NavRow, DeviceCard, EffectTile, ColorChip, ZoneRow, ProfileRow, ThemeCard } from "state.slint";
+import { Toast } from "widgets.slint";
+import { TitleBar, Sidebar, ProfileMenu } from "shell.slint";
+import { LightingStage, Shelf, Inspector, ColorPicker } from "lighting.slint";
+import { SettingsSheet, Dialog, Prefs, Dlg } from "settings.slint";
+import { CoolerStage, Cool } from "cooling.slint";
+import { SystemStage, SysMenu, Sys } from "system.slint";
+import { OverlayWindow } from "overlay.slint";
+
+export { Theme, App, Prefs, Dlg, Cool, Sys, OverlayWindow }
+
+export component AppWindow inherits Window {
+    title: "Lumora Native";
+    icon: @image-url("logo.png");
+    no-frame: true;
+    preferred-width: 1200px;
+    preferred-height: 780px;
+    min-width: 940px;
+    min-height: 620px;
+    background: Theme.bg;
+    default-font-family: Theme.font;
+    default-font-size: 13px;
+
+    property <bool> profile-open;
+
+    forward-focus: keys;
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.modifiers.alt && e.text == Key.LeftArrow) { App.back(); return accept; }
+            if (e.modifiers.alt && e.text == Key.RightArrow) { App.forward(); return accept; }
+            if (e.text == Key.Escape) {
+                if (App.picker-open) {
+                    App.picker-open = false;
+                    App.picker-closed();
+                } else if (root.profile-open) {
+                    root.profile-open = false;
+                } else if (Dlg.kind != "") {
+                    Dlg.secondary-clicked();
+                } else {
+                    App.settings-open = false;
+                }
+                return accept;
+            }
+            reject
+        }
+    }
+
+    VerticalLayout {
+        TitleBar {
+            profile-open <=> root.profile-open;
+        }
+        HorizontalLayout {
+            Sidebar { }
+            VerticalLayout {
+                padding: 14px;
+                spacing: 14px;
+                horizontal-stretch: 1;
+                if App.page == "lighting": LightingStage { vertical-stretch: 1; }
+                if App.page == "lighting": Shelf { }
+                if App.page == "cooler": CoolerStage { vertical-stretch: 1; }
+                if App.page == "system": SystemStage { vertical-stretch: 1; }
+            }
+            if App.page == "lighting": Inspector { }
+        }
+    }
+
+    // Resize handles around the frameless window.
+    if !App.maximized: Rectangle {
+        TouchArea { x: 0; y: 0; width: 6px; height: parent.height; mouse-cursor: ew-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { App.resize-window("w"); } } }
+        TouchArea { x: parent.width - 6px; y: 0; width: 6px; height: parent.height; mouse-cursor: ew-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { App.resize-window("e"); } } }
+        TouchArea { x: 0; y: parent.height - 6px; width: parent.width; height: 6px; mouse-cursor: ns-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { App.resize-window("s"); } } }
+        TouchArea { x: 0; y: 0; width: parent.width; height: 4px; mouse-cursor: ns-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { App.resize-window("n"); } } }
+        TouchArea { x: parent.width - 12px; y: parent.height - 12px; width: 12px; height: 12px; mouse-cursor: nwse-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { App.resize-window("se"); } } }
+        TouchArea { x: 0; y: parent.height - 12px; width: 12px; height: 12px; mouse-cursor: nesw-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { App.resize-window("sw"); } } }
+    }
+
+    if App.settings-open: SettingsSheet {
+        close => {
+            App.settings-open = false;
+            App.picker-open = false;
+        }
+    }
+    if Dlg.kind != "": Dialog { }
+
+    // The System pages' menu
+    if Sys.menu-open: TouchArea {
+        clicked => { Sys.menu-open = false; }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { Sys.menu-open = false; }
+        }
+    }
+    if Sys.menu-open: SysMenu {
+        x: min(Sys.menu-x, root.width - self.width - 8px);
+        y: min(Sys.menu-y, root.height - self.height - 8px);
+    }
+
+    // Profile menu
+    if root.profile-open: TouchArea {
+        clicked => { root.profile-open = false; }
+    }
+    if root.profile-open: ProfileMenu {
+        x: root.width - self.width - 196px;
+        y: 44px;
+        close => { root.profile-open = false; }
+    }
+
+    // Color picker
+    if App.picker-open: TouchArea {
+        clicked => {
+            App.picker-open = false;
+            App.picker-closed();
+        }
+    }
+    if App.picker-open: ColorPicker {
+        x: min(App.picker-x, root.width - self.width - 8px);
+        y: min(App.picker-y, root.height - self.height - 8px);
+    }
+
+    Toast {
+        text: App.toast;
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height - 24px;
+    }
+}

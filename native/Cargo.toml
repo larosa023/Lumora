@@ -1,0 +1,35 @@
+[package]
+name = "lumora-native"
+description = "Lumora Native: the same Lumora, drawn natively (no web view)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+build = "build.rs"
+
+[[bin]]
+name = "lumora-native"
+path = "src/main.rs"
+
+[dependencies]
+lumora-core = { path = "../crates/lumora-core", features = ["hid", "usb"] }
+serde.workspace = true
+serde_json.workspace = true
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software", "unstable-winit-030"] }
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
+base64 = "0.22"
+png = "0.18"
+minisign-verify = "0.3"
+ureq = { version = "2", features = ["json"] }
+dirs = "6"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp", "gif"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry", "Win32_UI_Shell", "Win32_System_DataExchange", "Win32_System_Memory"] }
+tauri-winrt-notification = "0.8"
+tray-icon = "0.25"
+global-hotkey = "0.8"
+rfd = "0.15"
+
+[build-dependencies]
+slint-build = "1.19"
+winresource = "0.1"

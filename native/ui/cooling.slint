@@ -1,0 +1,887 @@
+// The cooler pages: live readings, the temperature chart, pump and fan
+// curves, the pump screen and lighting, and handing a cooler over from its
+// vendor app.
+
+import { Theme } from "theme.slint";
+import { App } from "state.slint";
+import { Btn, Chip, Switch, Slider, Segmented, SegItem, Badge } from "widgets.slint";
+import { StageFrame, StageHead } from "lighting.slint";
+import { LineChart, LegendKey, ChartData, CurveView, CurveData } from "charts.slint";
+
+export struct Toggle {
+    value: string,
+    label: string,
+    on: bool,
+}
+
+export struct Readout {
+    key: string,
+    label: string,
+    value: string,
+    unit: string,
+    sub: string,
+    big: bool,
+}
+
+export struct Banner {
+    text: string,
+    error: bool,
+}
+
+export struct LegendItem {
+    key: string,
+    name: string,
+    color: color,
+    value: string,
+    off: bool,
+}
+
+export struct ChanCard {
+    id: string,
+    name: string,
+    seg: [SegItem],
+    active: string,
+    show-follow: bool,
+    follow: [Toggle],
+    show-tabs: bool,
+    tabs-label: string,
+    tabs: [SegItem],
+    tab: string,
+    fixed: bool,
+    duty: float,
+    min-duty: float,
+    steps: bool,
+    balanced: float,
+    bal-min: float,
+    bal-max: float,
+    performance: float,
+    perf-min: float,
+    perf-max: float,
+    show-curve: bool,
+    curve: CurveData,
+    hint: string,
+}
+
+export struct Swatch {
+    color: color,
+    removable: bool,
+}
+
+export struct FaceReading {
+    num: string,
+    name: string,
+}
+
+export struct FanLight {
+    dev: string,
+    name: string,
+    managed: bool,
+    owner: string,
+    chips: [SegItem],
+    effect: string,
+    colors: [color],
+    can-add: bool,
+}
+
+export global Cool {
+    // Header
+    in property <string> title;
+    in property <string> sub;
+    in property <string> takeover-label;
+    in property <bool> takeover;
+    callback takeover-switch(bool);
+
+    // "notice": a message with a button instead of the page.
+    in property <string> mode: "page";
+    in-out property <length> scroll-y;
+    in property <string> notice-title;
+    in property <string> notice-text;
+    in property <string> notice-button;
+    in property <bool> notice-extra;
+    callback notice-clicked();
+    callback rerun-setup();
+    callback copy-report();
+
+    in property <[Banner]> banners;
+    in property <[Readout]> readouts;
+
+    // The temperature chart
+    in property <ChartData> chart;
+    in property <[LegendItem]> legend;
+    callback chart-hover(float);
+    // The size of a plot ("chart" or "curve"), so lines are drawn in pixels.
+    callback plot-size(string, length, length);
+    callback chart-toggle(string);
+
+    // Speed cards
+    in property <bool> even;
+    in property <bool> show-speeds;
+    in property <bool> speeds-on;
+    in property <string> speeds-hint;
+    callback speeds-switch(bool);
+    in property <[ChanCard]> left;
+    in property <[ChanCard]> right;
+    callback speed(string, string);
+    callback follow(string, string);
+    callback edit-curve(string, string);
+    callback fixed(string, float, bool);
+    callback steps(string, string, float, bool);
+    callback curve-press(string, float, float, float, float) -> int;
+    callback curve-drag(string, int, float, float, bool);
+
+    // Screen
+    in property <bool> has-screen;
+    in property <[SegItem]> screen-modes;
+    in property <string> screen-mode;
+    in property <image> screen-image;
+    in property <string> screen-empty;
+    in property <bool> screen-builtin;
+    in property <[FaceReading]> face;
+    in property <color> face-color: white;
+    in property <bool> show-readings;
+    in property <[Toggle]> readings;
+    in property <string> cpu-banner;
+    in property <string> cpu-action;
+    in property <color> text-color: white;
+    in property <bool> show-bg;
+    in property <[Swatch]> bg;
+    in property <bool> bg-can-add;
+    in property <bool> show-colors;
+    in property <[Swatch]> colors;
+    in property <bool> colors-can-add;
+    in property <bool> show-overlay;
+    in property <bool> overlay;
+    in property <bool> show-pick;
+    in property <string> pick-label;
+    in property <float> brightness;
+    in property <bool> brightness-enabled;
+    in property <string> rotation;
+    in property <string> screen-note;
+    callback screen-mode-picked(string);
+    callback reading(string);
+    callback cpu-setup();
+    callback overlay-switch(bool);
+    callback pick-picture();
+    callback brightness-moved(float, bool);
+    callback rotate(string);
+
+    // Pump lighting
+    in property <bool> has-light;
+    in property <[SegItem]> light-modes;
+    in property <string> light-mode;
+    in property <bool> light-show-colors;
+    in property <string> light-colors-label;
+    in property <string> light-colors-note;
+    in property <[Swatch]> light-colors;
+    in property <bool> light-can-add;
+    in property <bool> light-show-speed;
+    in property <string> light-speed;
+    in property <string> light-hint;
+    callback light-mode-picked(string);
+    callback light-speed-picked(string);
+
+    // Fan lighting (the vendor's other devices)
+    in property <[FanLight]> fans;
+    in property <string> fans-hint;
+    callback fan-effect(string, string);
+    callback fan-color(string, int, length, length);
+    callback fan-add(string);
+    callback fan-open(string);
+    callback fan-control(string);
+
+    // Color swatches: "screen-bg", "screen", "text", "light" with an index.
+    callback swatch-clicked(string, int, length, length);
+    callback swatch-remove(string, int);
+    callback swatch-add(string);
+}
+
+// Choices laid out in an even grid that wraps (chips).
+export component WrapChips inherits Rectangle {
+    in property <[SegItem]> items;
+    in property <string> selected;
+    // For checkboxes: which are on (by value), overrides `selected`.
+    in property <[Toggle]> toggles;
+    in property <length> cell: 104px;
+    callback picked(string);
+    property <int> count: root.toggles.length > 0 ? root.toggles.length : root.items.length;
+    property <int> per-row: max(1, min(root.count, floor((root.width + 6px) / (root.cell + 6px))));
+    property <length> cw: (root.width - (root.per-row - 1) * 6px) / root.per-row;
+    height: ceil(root.count / root.per-row) * 34px - 6px;
+    for it[i] in root.items: Rectangle {
+        x: mod(i, root.per-row) * (root.cw + 6px);
+        y: floor(i / root.per-row) * 34px;
+        width: root.cw;
+        height: 28px;
+        property <bool> on: it.value == root.selected;
+        border-radius: 14px;
+        background: self.on ? Theme.accent.with-alpha(0.2) : ta.has-hover ? #ffffff14 : #ffffff08;
+        border-width: 1px;
+        border-color: self.on ? Theme.accent.with-alpha(0.6) : #ffffff14;
+        Text {
+            text: it.label;
+            color: parent.on ? Theme.stage-text : #b9b6cc;
+            font-family: Theme.font;
+            font-size: 12px;
+            font-weight: parent.on ? 600 : 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        ta := TouchArea { mouse-cursor: pointer; clicked => { root.picked(it.value); } }
+    }
+    for it[i] in root.toggles: Rectangle {
+        x: mod(i, root.per-row) * (root.cw + 6px);
+        y: floor(i / root.per-row) * 34px;
+        width: root.cw;
+        height: 28px;
+        border-radius: 14px;
+        background: it.on ? Theme.accent.with-alpha(0.2) : tb.has-hover ? #ffffff14 : #ffffff08;
+        border-width: 1px;
+        border-color: it.on ? Theme.accent.with-alpha(0.6) : #ffffff14;
+        Text {
+            text: it.label;
+            color: it.on ? Theme.stage-text : #b9b6cc;
+            font-family: Theme.font;
+            font-size: 12px;
+            font-weight: it.on ? 600 : 500;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        tb := TouchArea { mouse-cursor: pointer; clicked => { root.picked(it.value); } }
+    }
+}
+
+// Several buttons that can each be on (the "Follows" row).
+component MultiSeg inherits Rectangle {
+    in property <[Toggle]> items;
+    callback picked(string);
+    height: 30px;
+    border-radius: 10px;
+    background: #00000040;
+    border-width: 1px;
+    border-color: #ffffff14;
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+        for it in root.items: Rectangle {
+            horizontal-stretch: 1;
+            min-width: 56px;
+            border-radius: 7px;
+            background: it.on ? Theme.accent.with-alpha(0.25) : ta.has-hover ? #ffffff0d : transparent;
+            border-width: it.on ? 1px : 0;
+            border-color: Theme.accent.with-alpha(0.55);
+            Text {
+                text: it.label;
+                font-family: Theme.font;
+                font-size: 12.5px;
+                font-weight: it.on ? 600 : 500;
+                color: it.on ? Theme.stage-text : Theme.stage-muted;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            ta := TouchArea { mouse-cursor: pointer; clicked => { root.picked(it.value); } }
+        }
+    }
+}
+
+component Hint inherits Text {
+    color: #8f8ca6;
+    font-family: Theme.font;
+    font-size: 12px;
+    wrap: word-wrap;
+}
+
+component RowLabel inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> small;
+    in property <string> value;
+    spacing: 8px;
+    Text { text: root.text; color: #d8d6e6; font-family: Theme.font; font-size: 12.5px; font-weight: 500; vertical-alignment: center; }
+    Text { text: root.small; color: #8f8ca6; font-family: Theme.font; font-size: 11.5px; vertical-alignment: center; horizontal-stretch: 1; }
+    Text { text: root.value; color: Theme.stage-text; font-family: Theme.font; font-size: 12.5px; font-weight: 600; vertical-alignment: center; }
+}
+
+component CoolCard inherits Rectangle {
+    in property <string> title;
+    border-radius: 14px;
+    background: #ffffff06;
+    border-width: 1px;
+    border-color: #ffffff0f;
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 14px;
+        padding-bottom: 16px;
+        spacing: 12px;
+        @children
+    }
+}
+
+component CardTitle inherits Text {
+    color: Theme.stage-text;
+    font-family: Theme.font;
+    font-size: 14px;
+    font-weight: 600;
+    vertical-alignment: center;
+}
+
+component BannerBox inherits Rectangle {
+    in property <string> text;
+    in property <bool> error;
+    border-radius: 10px;
+    background: root.error ? #ff5a6a1a : #ffb5471a;
+    border-width: 1px;
+    border-color: root.error ? #ff5a6a4d : #ffb54740;
+    height: t.preferred-height + 20px;
+    t := Text {
+        x: 14px;
+        width: parent.width - 28px;
+        text: root.text;
+        color: root.error ? #ffb3bb : #ffd79a;
+        font-family: Theme.font;
+        font-size: 12.5px;
+        wrap: word-wrap;
+        vertical-alignment: center;
+    }
+}
+
+// Color swatches with remove buttons and an add button.
+component Swatches inherits HorizontalLayout {
+    in property <[Swatch]> items;
+    in property <bool> can-add;
+    in property <string> kind;
+    spacing: 8px;
+    alignment: start;
+    for s[i] in root.items: Rectangle {
+        width: 30px;
+        height: 30px;
+        Rectangle {
+            border-radius: 15px;
+            background: s.color;
+            border-width: 2px;
+            border-color: #ffffff2e;
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Cool.swatch-clicked(root.kind, i, self.absolute-position.x, self.absolute-position.y + 38px); }
+        }
+        if s.removable: Rectangle {
+            x: parent.width - 12px;
+            y: -4px;
+            width: 16px;
+            height: 16px;
+            border-radius: 8px;
+            background: rta.has-hover ? #ff5a6a : #2a2838;
+            border-width: 1px;
+            border-color: #ffffff26;
+            Text { text: "×"; color: white; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+            rta := TouchArea { mouse-cursor: pointer; clicked => { Cool.swatch-remove(root.kind, i); } }
+        }
+    }
+    if root.can-add: Rectangle {
+        width: 30px;
+        height: 30px;
+        border-radius: 15px;
+        border-width: 1px;
+        border-color: ata.has-hover ? #ffffff59 : #ffffff26;
+        background: ata.has-hover ? #ffffff0d : transparent;
+        Text { text: "+"; color: #b9b6cc; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
+        ata := TouchArea { mouse-cursor: pointer; clicked => { Cool.swatch-add(root.kind); } }
+    }
+}
+
+component ChannelCard inherits CoolCard {
+    in property <ChanCard> ch;
+    HorizontalLayout {
+        spacing: 12px;
+        CardTitle { text: root.ch.name; horizontal-stretch: 1; }
+        Segmented {
+            compact: true;
+            on-stage: true;
+            items: root.ch.seg;
+            selected: root.ch.active;
+            picked(v) => { Cool.speed(root.ch.id, v); }
+        }
+    }
+    if root.ch.show-follow: HorizontalLayout {
+        spacing: 12px;
+        RowLabel { text: "Follows"; small: "pick one or more"; }
+        MultiSeg {
+            width: 220px;
+            items: root.ch.follow;
+            picked(v) => { Cool.follow(root.ch.id, v); }
+        }
+    }
+    if root.ch.show-tabs: HorizontalLayout {
+        spacing: 12px;
+        RowLabel { text: root.ch.tabs-label; }
+        Segmented {
+            compact: true;
+            on-stage: true;
+            items: root.ch.tabs;
+            selected: root.ch.tab;
+            picked(v) => { Cool.edit-curve(root.ch.id, v); }
+        }
+    }
+    if root.ch.fixed: VerticalLayout {
+        spacing: 6px;
+        RowLabel { text: "Speed"; value: round(fs.value) + "%"; }
+        fs := Slider {
+            minimum: root.ch.min-duty;
+            maximum: 100;
+            property <float> src: root.ch.duty;
+            value: self.src;
+            changed src => { self.value = self.src; }
+            moved(v) => { Cool.fixed(root.ch.id, v, false); }
+            released(v) => { Cool.fixed(root.ch.id, v, true); }
+        }
+    }
+    if root.ch.steps: VerticalLayout {
+        spacing: 6px;
+        RowLabel { text: "Balanced from"; value: round(bs.value) + " °C"; }
+        bs := Slider {
+            minimum: root.ch.bal-min;
+            maximum: root.ch.bal-max;
+            property <float> src: root.ch.balanced;
+            value: self.src;
+            changed src => { self.value = self.src; }
+            moved(v) => { Cool.steps(root.ch.id, "balanced", v, false); }
+            released(v) => { Cool.steps(root.ch.id, "balanced", v, true); }
+        }
+    }
+    if root.ch.steps: VerticalLayout {
+        spacing: 6px;
+        RowLabel { text: "Performance from"; value: round(ps.value) + " °C"; }
+        ps := Slider {
+            minimum: root.ch.perf-min;
+            maximum: root.ch.perf-max;
+            property <float> src: root.ch.performance;
+            value: self.src;
+            changed src => { self.value = self.src; }
+            moved(v) => { Cool.steps(root.ch.id, "performance", v, false); }
+            released(v) => { Cool.steps(root.ch.id, "performance", v, true); }
+        }
+    }
+    if root.ch.show-curve: CurveView {
+        data: root.ch.curve;
+        resized(w, h) => { Cool.plot-size("curve", w, h); }
+        press(x, y, w, h) => { return Cool.curve-press(root.ch.id, x, y, w, h); }
+        drag(i, x, y, done) => { Cool.curve-drag(root.ch.id, i, x, y, done); }
+    }
+    Hint { text: root.ch.hint; }
+}
+
+component ScreenCard inherits CoolCard {
+    CardTitle { text: "Screen"; }
+    HorizontalLayout {
+        spacing: 16px;
+        alignment: stretch;
+        // The preview, as the screen looks on the cooler.
+        VerticalLayout {
+            alignment: start;
+            Rectangle {
+                width: 112px;
+                height: 112px;
+                border-radius: 56px;
+                background: #1d1b29;
+                border-width: 1px;
+                border-color: #ffffff1a;
+                drop-shadow-blur: 18px;
+                drop-shadow-color: #00000080;
+                Rectangle {
+                    x: 4px;
+                    y: 4px;
+                    width: 104px;
+                    height: 104px;
+                    border-radius: 52px;
+                    clip: true;
+                    background: Cool.screen-builtin ? @radial-gradient(circle, #1a1830 0%, #050508 100%) : #000;
+                    Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: Cool.screen-image;
+                        image-fit: cover;
+                    }
+                    if Cool.screen-empty != "": Text {
+                        text: Cool.screen-empty;
+                        color: #8f8ca6;
+                        font-family: Theme.font;
+                        font-size: 11px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: Cool.face.length > 1 ? 4px : 6px;
+                        for r in Cool.face: VerticalLayout {
+                            spacing: 2px;
+                            HorizontalLayout {
+                                alignment: center;
+                                Text {
+                                    text: r.num;
+                                    color: Cool.face-color;
+                                    font-family: Theme.font;
+                                    font-size: Cool.face.length > 1 ? 22px : 34px;
+                                    font-weight: 700;
+                                }
+                                Text {
+                                    text: "°C";
+                                    color: Cool.face-color;
+                                    font-family: Theme.font;
+                                    font-size: Cool.face.length > 1 ? 8px : 11px;
+                                    font-weight: 600;
+                                }
+                            }
+                            if r.name != "": Text {
+                                text: r.name;
+                                color: Cool.face-color.with-alpha(0.8);
+                                font-family: Theme.font;
+                                font-size: Cool.face.length > 1 ? 6px : 8px;
+                                font-weight: 600;
+                                horizontal-alignment: center;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            spacing: 12px;
+            horizontal-stretch: 1;
+            WrapChips {
+                items: Cool.screen-modes;
+                selected: Cool.screen-mode;
+                cell: 100px;
+                picked(v) => { Cool.screen-mode-picked(v); }
+            }
+            if Cool.show-overlay: HorizontalLayout {
+                spacing: 10px;
+                Text { text: "Show temperatures on top"; color: #d8d6e6; font-family: Theme.font; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; }
+                Switch { small: true; checked: Cool.overlay; y: (parent.height - self.height) / 2; toggled(on) => { Cool.overlay-switch(on); } }
+            }
+            if Cool.show-pick: HorizontalLayout {
+                alignment: start;
+                Btn { text: Cool.pick-label; on-stage: true; clicked => { Cool.pick-picture(); } }
+            }
+            if Cool.show-readings: VerticalLayout {
+                spacing: 8px;
+                RowLabel { text: "Shows"; small: "pick up to 2"; }
+                WrapChips {
+                    toggles: Cool.readings;
+                    cell: 70px;
+                    picked(v) => { Cool.reading(v); }
+                }
+                if Cool.cpu-banner != "": Rectangle {
+                    border-radius: 10px;
+                    background: #ffb5471a;
+                    border-width: 1px;
+                    border-color: #ffb54740;
+                    height: cb.preferred-height + 16px;
+                    cb := VerticalLayout {
+                        x: 10px;
+                        y: 8px;
+                        width: parent.width - 20px;
+                        spacing: 6px;
+                        Text { text: Cool.cpu-banner; color: #ffd79a; font-family: Theme.font; font-size: 12px; wrap: word-wrap; }
+                        if Cool.cpu-action != "": HorizontalLayout {
+                            alignment: start;
+                            Btn { text: Cool.cpu-action; small: true; on-stage: true; clicked => { Cool.cpu-setup(); } }
+                        }
+                    }
+                }
+            }
+            if Cool.show-readings: VerticalLayout {
+                spacing: 8px;
+                RowLabel { text: "Text color"; }
+                Swatches { items: [{ color: Cool.text-color, removable: false }]; kind: "text"; }
+            }
+            if Cool.show-bg: VerticalLayout {
+                spacing: 8px;
+                RowLabel { text: "Background"; small: "up to 3, blended"; }
+                Swatches { items: Cool.bg; can-add: Cool.bg-can-add; kind: "screen-bg"; }
+            }
+            if Cool.show-colors: VerticalLayout {
+                spacing: 8px;
+                RowLabel { text: "Colors"; small: "up to 3, blended"; }
+                Swatches { items: Cool.colors; can-add: Cool.colors-can-add; kind: "screen"; }
+            }
+        }
+    }
+    VerticalLayout {
+        spacing: 6px;
+        RowLabel { text: "Brightness"; value: round(sb.value) + "%"; }
+        sb := Slider {
+            enabled: Cool.brightness-enabled;
+            property <float> src: Cool.brightness;
+            value: self.src;
+            changed src => { self.value = self.src; }
+            moved(v) => { Cool.brightness-moved(v, false); }
+            released(v) => { Cool.brightness-moved(v, true); }
+        }
+    }
+    VerticalLayout {
+        spacing: 6px;
+        RowLabel { text: "Rotation"; }
+        Segmented {
+            on-stage: true;
+            items: [{ value: "0", label: "0°" }, { value: "90", label: "90°" }, { value: "180", label: "180°" }, { value: "270", label: "270°" }];
+            selected: Cool.rotation;
+            picked(v) => { Cool.rotate(v); }
+        }
+    }
+    Hint { text: Cool.screen-note; }
+}
+
+component LightCard inherits CoolCard {
+    CardTitle { text: "Pump lighting"; }
+    VerticalLayout {
+        spacing: 8px;
+        RowLabel { text: "Effect"; }
+        WrapChips {
+            items: Cool.light-modes;
+            selected: Cool.light-mode;
+            cell: 96px;
+            picked(v) => { Cool.light-mode-picked(v); }
+        }
+    }
+    if Cool.light-show-colors: VerticalLayout {
+        spacing: 8px;
+        RowLabel { text: Cool.light-colors-label; small: Cool.light-colors-note; }
+        Swatches { items: Cool.light-colors; can-add: Cool.light-can-add; kind: "light"; }
+    }
+    if Cool.light-show-speed: VerticalLayout {
+        spacing: 8px;
+        RowLabel { text: "Speed"; }
+        Segmented {
+            on-stage: true;
+            items: [{ value: "slower", label: "Slow" }, { value: "normal", label: "Normal" }, { value: "faster", label: "Fast" }];
+            selected: Cool.light-speed;
+            picked(v) => { Cool.light-speed-picked(v); }
+        }
+    }
+    Hint { text: Cool.light-hint; }
+}
+
+component FanLightCard inherits CoolCard {
+    CardTitle { text: "Fan lighting"; }
+    for f in Cool.fans: VerticalLayout {
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: f.name; color: Theme.stage-text; font-family: Theme.font; font-size: 13px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+            if !f.managed: Badge { text: "Not controlled"; muted: true; y: (parent.height - self.height) / 2; }
+            if f.managed: Text {
+                text: "All options →";
+                color: Theme.accent;
+                font-family: Theme.font;
+                font-size: 12px;
+                vertical-alignment: center;
+                TouchArea { mouse-cursor: pointer; clicked => { Cool.fan-open(f.dev); } }
+            }
+        }
+        if !f.managed: Hint { text: "Lumora leaves this one to " + f.owner + "."; }
+        if !f.managed: HorizontalLayout {
+            alignment: start;
+            Btn { text: "Let Lumora light it"; on-stage: true; clicked => { Cool.fan-control(f.dev); } }
+        }
+        if f.managed: WrapChips {
+            items: f.chips;
+            selected: f.effect;
+            cell: 96px;
+            picked(v) => { Cool.fan-effect(f.dev, v); }
+        }
+        if f.managed && (f.colors.length > 0 || f.can-add): HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            for col[i] in f.colors: Rectangle {
+                width: 30px;
+                height: 30px;
+                border-radius: 15px;
+                background: col;
+                border-width: 2px;
+                border-color: #ffffff2e;
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Cool.fan-color(f.dev, i, self.absolute-position.x, self.absolute-position.y + 38px); }
+                }
+            }
+            if f.can-add: Rectangle {
+                width: 30px;
+                height: 30px;
+                border-radius: 15px;
+                border-width: 1px;
+                border-color: #ffffff26;
+                Text { text: "+"; color: #b9b6cc; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { mouse-cursor: pointer; clicked => { Cool.fan-add(f.dev); } }
+            }
+        }
+    }
+    Hint { text: Cool.fans-hint; }
+}
+
+component ReadoutTile inherits Rectangle {
+    in property <Readout> r;
+    border-radius: 14px;
+    background: #ffffff08;
+    border-width: 1px;
+    border-color: #ffffff0f;
+    horizontal-stretch: root.r.big ? 1.4 : 1;
+    clip: true;
+    if root.r.big: Rectangle {
+        background: @radial-gradient(circle, Theme.ambient.with-alpha(0.22) 0%, Theme.ambient.with-alpha(0) 70%);
+        x: -parent.width * 0.4;
+        y: parent.height * 0.1;
+        width: parent.width * 1.2;
+        height: parent.height * 1.6;
+    }
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 14px;
+        padding-bottom: 14px;
+        spacing: 2px;
+        Text { text: root.r.label; color: #8f8ca6; font-family: Theme.font; font-size: 12px; }
+        HorizontalLayout {
+            spacing: 4px;
+            alignment: start;
+            Text {
+                text: root.r.value;
+                color: #f2f1fa;
+                font-family: Theme.font;
+                font-size: root.r.big ? 40px : 28px;
+                font-weight: 640;
+                vertical-alignment: bottom;
+            }
+            Text {
+                text: root.r.unit;
+                color: #8f8ca6;
+                font-family: Theme.font;
+                font-size: 13px;
+                vertical-alignment: bottom;
+            }
+        }
+        Text { text: root.r.sub; color: #77748e; font-family: Theme.font; font-size: 11.5px; wrap: word-wrap; }
+    }
+}
+
+export component CoolerStage inherits StageFrame {
+    VerticalLayout {
+        StageHead {
+            title: Cool.title;
+            sub: Cool.sub;
+            padding-bottom: 12px;
+            HorizontalLayout {
+                alignment: end;
+                height: 28px;
+                Chip {
+                    text: Cool.takeover-label;
+                    clicked => { Cool.takeover-switch(!Cool.takeover); }
+                    Switch {
+                        small: true;
+                        checked: Cool.takeover;
+                        y: (parent.height - self.height) / 2;
+                        toggled(on) => { Cool.takeover-switch(on); }
+                    }
+                }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            if Cool.mode == "notice": Rectangle {
+                width: min(460px, parent.width - 32px);
+                x: (parent.width - self.width) / 2;
+                height: nl.preferred-height;
+                y: 40px;
+                border-radius: 14px;
+                background: #0a0a10c7;
+                border-width: 1px;
+                border-color: #ffffff14;
+                nl := VerticalLayout {
+                    padding-left: 18px;
+                    padding-right: 18px;
+                    padding-top: 16px;
+                    padding-bottom: 16px;
+                    spacing: 6px;
+                    Text { text: Cool.notice-title; color: Theme.stage-text; font-family: Theme.font; font-size: 14px; font-weight: 600; wrap: word-wrap; }
+                    Text { text: Cool.notice-text; color: #a5a2bb; font-family: Theme.font; font-size: 13px; wrap: word-wrap; }
+                    HorizontalLayout {
+                        alignment: start;
+                        padding-top: 6px;
+                        spacing: 8px;
+                        if Cool.notice-button != "": Btn { text: Cool.notice-button; primary: true; clicked => { Cool.notice-clicked(); } }
+                        if Cool.notice-extra: Btn { text: "Copy the troubleshooting report"; on-stage: true; clicked => { Cool.copy-report(); } }
+                        if Cool.notice-extra: Btn { text: "Run the setup again"; on-stage: true; clicked => { Cool.rerun-setup(); } }
+                    }
+                }
+            }
+            clip: true;
+            if Cool.mode == "page": Flickable {
+                x: 16px;
+                width: parent.width - 32px;
+                height: parent.height;
+                content-height: page.preferred-height;
+                content-y <=> Cool.scroll-y;
+                page := VerticalLayout {
+                    width: parent.width;
+                    padding-top: 10px;
+                    padding-bottom: 16px;
+                    spacing: 14px;
+                    for b in Cool.banners: BannerBox { text: b.text; error: b.error; }
+                    HorizontalLayout {
+                        spacing: 10px;
+                        for r in Cool.readouts: ReadoutTile { r: r; }
+                    }
+                    CoolCard {
+                        HorizontalLayout {
+                            spacing: 8px;
+                            CardTitle { text: "Temperatures"; }
+                            Text { text: "last 30 minutes"; color: #8f8ca6; font-family: Theme.font; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
+                            for k in Cool.legend: LegendKey {
+                                name: k.name;
+                                dot: k.color;
+                                value: k.value;
+                                off: k.off;
+                                clicked => { Cool.chart-toggle(k.key); }
+                            }
+                        }
+                        LineChart {
+                            height: 190px;
+                            pad-left: 34px;
+                            pad-right: 44px;
+                            data: Cool.chart;
+                            hover(f) => { Cool.chart-hover(f); }
+                            resized(w, h) => { Cool.plot-size("chart", w, h); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 14px;
+                        alignment: stretch;
+                        VerticalLayout {
+                            width: Cool.even ? (parent.width - 14px) / 2 : min(parent.width - 14px - 260px, (parent.width - 14px) * 1.6 / 2.6);
+                            alignment: start;
+                            spacing: 14px;
+                            if Cool.show-speeds: CoolCard {
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    CardTitle { text: "Control pump & fan speeds"; horizontal-stretch: 1; }
+                                    Switch { small: true; checked: Cool.speeds-on; y: (parent.height - self.height) / 2; toggled(on) => { Cool.speeds-switch(on); } }
+                                }
+                                Hint { text: Cool.speeds-hint; }
+                            }
+                            for ch in Cool.left: ChannelCard { ch: ch; }
+                        }
+                        VerticalLayout {
+                            horizontal-stretch: 1;
+                            alignment: start;
+                            spacing: 14px;
+                            for ch in Cool.right: ChannelCard { ch: ch; }
+                            if Cool.has-screen: ScreenCard { }
+                            if Cool.has-light: LightCard { }
+                            if Cool.fans.length > 0: FanLightCard { }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

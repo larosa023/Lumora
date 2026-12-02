@@ -1,0 +1,470 @@
+// The settings sheet and the dialogs.
+
+import { Theme } from "theme.slint";
+import { ThemeCard } from "state.slint";
+import { Icon, Btn, Switch, Segmented, SegItem, Field, Bar } from "widgets.slint";
+
+export global Prefs {
+    in property <[ThemeCard]> themes;
+    in property <string> theme;
+    in property <[color]> accents;
+    in property <color> accent;
+    in property <bool> accent-custom;
+    in property <bool> accent-follows;
+    // RAM & motherboard: "unsupported", "off", "on", "needs_update".
+    in property <string> full-access;
+    in property <string> full-access-text;
+    in property <bool> full-access-busy;
+    in property <string> status-text;
+    in property <bool> bundled;
+    in property <bool> builtin;
+    in property <string> host;
+    in property <string> port;
+    in property <string> demo;
+    in property <string> fps;
+    in property <string> unit-temp;
+    in property <string> unit-memory;
+    in property <string> unit-network;
+    in property <string> tray-icon;
+    in property <bool> alerts;
+    in property <string> alert-cpu;
+    in property <string> alert-gpu;
+    in property <string> alert-ram;
+    in property <string> alert-disk;
+    in property <string> temp-unit-label: "°C";
+    in property <bool> overlay-shown;
+    in property <bool> overlay-locked;
+    in property <string> hotkey-open;
+    in property <string> hotkey-overlay;
+    in property <string> update-status;
+    in property <string> update-button: "Check for updates";
+    in property <bool> update-busy;
+    in property <bool> auto-update;
+    in property <bool> launch-at-login;
+    in property <bool> start-minimized;
+    in property <bool> close-to-tray;
+    in property <string> about;
+    in property <bool> report-busy;
+    in-out property <bool> advanced-open;
+
+    callback pick-theme(string);
+    callback pick-accent(color);
+    callback custom-accent(length, length);
+    callback accent-follow(bool);
+    callback full-access-clicked();
+    callback rescan();
+    callback copy-report();
+    callback builtin-changed(bool);
+    callback host-changed(string);
+    callback port-changed(string);
+    callback reconnect();
+    callback demo-changed(string);
+    callback fps-changed(string);
+    callback units-changed(string, string);
+    callback tray-icon-changed(string);
+    callback alerts-changed(bool);
+    callback alert-field(string, string);
+    callback overlay-changed(bool);
+    callback overlay-lock-changed(bool);
+    callback hotkey-key(string, string, bool, bool, bool, bool);
+    callback check-update();
+    callback auto-update-changed(bool);
+    callback launch-at-login-changed(bool);
+    callback start-minimized-changed(bool);
+    callback close-to-tray-changed(bool);
+    callback get-openrgb();
+}
+
+export global Dlg {
+    // Which dialog is open ("" = none).
+    in-out property <string> kind;
+    in property <string> title;
+    in property <string> text;
+    in property <string> text2;
+    in property <[string]> steps;
+    in property <string> status;
+    // 0..1, or below 0 for none; above 1 for "working…".
+    in property <float> progress: -1;
+    in property <string> primary: "Continue";
+    in property <string> secondary: "Not now";
+    in property <bool> primary-enabled: true;
+    in property <bool> secondary-enabled: true;
+    callback primary-clicked();
+    callback secondary-clicked();
+}
+
+component Section inherits VerticalLayout {
+    in property <string> title;
+    spacing: 12px;
+    padding-top: 6px;
+    Text {
+        text: root.title;
+        color: Theme.muted;
+        font-family: Theme.font;
+        font-size: 12px;
+        font-weight: 600;
+    }
+    @children
+}
+
+component ToggleRow inherits Rectangle {
+    in property <string> title;
+    in property <string> note;
+    in property <bool> checked;
+    callback toggled(bool);
+    height: tl.preferred-height + 8px;
+    tl := HorizontalLayout {
+        spacing: 16px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text { text: root.title; color: Theme.text; font-family: Theme.font; font-size: 13px; font-weight: 560; }
+            if root.note != "": Text { text: root.note; color: Theme.muted; font-family: Theme.font; font-size: 12px; wrap: word-wrap; }
+        }
+        Switch {
+            checked: root.checked;
+            y: (parent.height - self.height) / 2;
+            toggled(on) => { root.toggled(on); }
+        }
+    }
+}
+
+component Note inherits Text {
+    color: Theme.muted;
+    font-family: Theme.font;
+    font-size: 12.5px;
+    wrap: word-wrap;
+}
+
+component Rule inherits Rectangle {
+    height: 1px;
+    background: Theme.line-soft;
+}
+
+component LabeledField inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> hotkey;
+    callback changed(string);
+    callback key(KeyEvent) -> EventResult;
+    spacing: 5px;
+    horizontal-stretch: 1;
+    Text { text: root.label; color: Theme.muted; font-family: Theme.font; font-size: 12px; }
+    Field {
+        text: root.value;
+        read-only: root.hotkey;
+        accepted(t) => { root.changed(t); }
+        key-pressed(e) => { return root.key(e); }
+    }
+}
+
+export component SettingsSheet inherits Rectangle {
+    callback close;
+    background: #00000099;
+    TouchArea { clicked => { root.close(); } }
+    sheet := Rectangle {
+        width: min(620px, root.width - 48px);
+        height: root.height - 64px;
+        x: (root.width - self.width) / 2;
+        y: 32px;
+        border-radius: 16px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.line;
+        drop-shadow-blur: 48px;
+        drop-shadow-color: #00000080;
+        clip: true;
+        TouchArea { }
+        VerticalLayout {
+            HorizontalLayout {
+                padding-left: 24px;
+                padding-right: 16px;
+                padding-top: 16px;
+                padding-bottom: 8px;
+                Text { text: "Settings"; color: Theme.text; font-family: Theme.font; font-size: 18px; font-weight: 640; vertical-alignment: center; horizontal-stretch: 1; }
+                Rectangle {
+                    width: 32px;
+                    height: 32px;
+                    border-radius: 8px;
+                    background: cta.has-hover ? Theme.hover : transparent;
+                    Path { width: 16px; height: 16px; viewbox-width: 24; viewbox-height: 24; stroke: Theme.muted; stroke-width: 2px; commands: "M6 6l12 12M18 6L6 18"; }
+                    cta := TouchArea { mouse-cursor: pointer; clicked => { root.close(); } }
+                }
+            }
+            Flickable {
+                vertical-stretch: 1;
+                content-height: body.preferred-height;
+                body := VerticalLayout {
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    padding-bottom: 24px;
+                    spacing: 18px;
+
+                    Section {
+                        title: "Theme";
+                        HorizontalLayout {
+                            spacing: 8px;
+                            for t in Prefs.themes: Rectangle {
+                                horizontal-stretch: 1;
+                                height: 78px;
+                                border-radius: 10px;
+                                border-width: t.id == Prefs.theme ? 2px : 1px;
+                                border-color: t.id == Prefs.theme ? Theme.accent : Theme.line;
+                                background: tta.has-hover ? Theme.hover : transparent;
+                                VerticalLayout {
+                                    padding: 6px;
+                                    spacing: 6px;
+                                    Rectangle {
+                                        vertical-stretch: 1;
+                                        border-radius: 6px;
+                                        background: t.bg;
+                                        Rectangle { x: 6px; y: 6px; width: 30%; height: parent.height - 12px; border-radius: 3px; background: t.surface; }
+                                        Rectangle { x: parent.width * 0.4; y: 6px; width: parent.width * 0.55; height: parent.height - 12px; border-radius: 3px; background: t.stage; }
+                                    }
+                                    Text { text: t.name; color: Theme.text; font-family: Theme.font; font-size: 11.5px; horizontal-alignment: center; }
+                                }
+                                tta := TouchArea { mouse-cursor: pointer; clicked => { Prefs.pick-theme(t.id); } }
+                            }
+                        }
+                        Text { text: "Accent"; color: Theme.muted; font-family: Theme.font; font-size: 12px; font-weight: 600; }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            alignment: start;
+                            for c in Prefs.accents: Rectangle {
+                                width: 28px;
+                                height: 28px;
+                                border-radius: 14px;
+                                background: c;
+                                border-width: !Prefs.accent-follows && !Prefs.accent-custom && Prefs.accent == c ? 3px : 0;
+                                border-color: Theme.text;
+                                TouchArea { mouse-cursor: pointer; clicked => { Prefs.pick-accent(c); } }
+                            }
+                            Rectangle {
+                                width: 28px;
+                                height: 28px;
+                                border-radius: 14px;
+                                background: Prefs.accent;
+                                border-width: !Prefs.accent-follows && Prefs.accent-custom ? 3px : 1px;
+                                border-color: !Prefs.accent-follows && Prefs.accent-custom ? Theme.text : Theme.line;
+                                Icon { name: "plus"; tint: white; width: 14px; height: 14px; }
+                                TouchArea { mouse-cursor: pointer; clicked => { Prefs.custom-accent(self.absolute-position.x, self.absolute-position.y + 36px); } }
+                            }
+                        }
+                        ToggleRow { title: "Match my lighting"; note: "Tint the interface with the colors on your devices"; checked: Prefs.accent-follows; toggled(on) => { Prefs.accent-follow(on); } }
+                    }
+                    Rule { }
+                    Section {
+                        title: "Hardware";
+                        if Prefs.full-access != "unsupported": Rectangle {
+                            height: hw.preferred-height;
+                            border-radius: 12px;
+                            background: Theme.raised;
+                            border-width: 1px;
+                            border-color: Prefs.full-access == "on" ? Theme.ok.with-alpha(0.4) : Theme.line;
+                            hw := HorizontalLayout {
+                                padding: 14px;
+                                spacing: 12px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+                                    Text { text: "RAM & motherboard lighting"; color: Theme.text; font-family: Theme.font; font-size: 13px; font-weight: 600; }
+                                    Text { text: Prefs.full-access-text; color: Theme.muted; font-family: Theme.font; font-size: 12px; wrap: word-wrap; }
+                                }
+                                Btn {
+                                    text: Prefs.full-access == "off" ? "Turn on" : Prefs.full-access == "on" ? "Turn off" : "Update";
+                                    primary: Prefs.full-access != "on";
+                                    enabled: !Prefs.full-access-busy;
+                                    y: (parent.height - self.height) / 2;
+                                    clicked => { Prefs.full-access-clicked(); }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Note { text: Prefs.status-text; horizontal-stretch: 1; vertical-alignment: center; }
+                            Btn { text: "Rescan devices"; clicked => { Prefs.rescan(); } }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Note { text: "Something missing? Copy a report of what Lumora found and paste it to whoever's helping you. It stays on this PC until you paste it."; horizontal-stretch: 1; }
+                            Btn { text: Prefs.report-busy ? "Gathering…" : "Copy diagnostic report"; enabled: !Prefs.report-busy; y: (parent.height - self.height) / 2; clicked => { Prefs.copy-report(); } }
+                        }
+                        if !Prefs.builtin: Note { text: "This version of Lumora reaches your hardware through OpenRGB. Open OpenRGB, go to the SDK Server tab and click Start Server, and Lumora connects on its own."; }
+                        Rectangle {
+                            height: 28px;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                alignment: start;
+                                Path {
+                                    width: 12px;
+                                    height: 12px;
+                                    y: (parent.height - self.height) / 2;
+                                    viewbox-width: 24;
+                                    viewbox-height: 24;
+                                    stroke: Theme.muted;
+                                    stroke-width: 2px;
+                                    commands: Prefs.advanced-open ? "M7 10l5 5 5-5" : "M10 7l5 5-5 5";
+                                }
+                                Text { text: "Advanced connection"; color: Theme.muted; font-family: Theme.font; font-size: 12.5px; font-weight: 560; vertical-alignment: center; }
+                            }
+                            TouchArea { mouse-cursor: pointer; clicked => { Prefs.advanced-open = !Prefs.advanced-open; } }
+                        }
+                        if Prefs.advanced-open: VerticalLayout {
+                            spacing: 10px;
+                            if Prefs.bundled: ToggleRow { title: "Use the built-in hardware engine"; note: "Turn this off only if you run OpenRGB yourself or control another PC"; checked: Prefs.builtin; toggled(on) => { Prefs.builtin-changed(on); } }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                LabeledField { label: "Host"; value: Prefs.host; changed(t) => { Prefs.host-changed(t); } }
+                                LabeledField { label: "Port"; value: Prefs.port; horizontal-stretch: 0; width: 100px; changed(t) => { Prefs.port-changed(t); } }
+                                VerticalLayout {
+                                    alignment: end;
+                                    Btn { text: "Reconnect"; clicked => { Prefs.reconnect(); } }
+                                }
+                            }
+                        }
+                    }
+                    Rule { }
+                    Section {
+                        title: "Demo devices";
+                        Segmented {
+                            items: [{ value: "auto", label: "When nothing's connected", icon: "" }, { value: "always", label: "Always", icon: "" }, { value: "never", label: "Never", icon: "" }];
+                            selected: Prefs.demo;
+                            picked(v) => { Prefs.demo-changed(v); }
+                        }
+                    }
+                    Rule { }
+                    Section {
+                        title: "Performance";
+                        Note { text: "Frame rate for animated effects. Static colors cost nothing either way."; }
+                        Segmented {
+                            items: [{ value: "20", label: "20 fps, lightest", icon: "" }, { value: "30", label: "30 fps", icon: "" }, { value: "60", label: "60 fps, smoothest", icon: "" }];
+                            selected: Prefs.fps;
+                            picked(v) => { Prefs.fps-changed(v); }
+                        }
+                    }
+                    Rule { }
+                    Section {
+                        title: "System monitor";
+                        GridLayout {
+                            spacing-horizontal: 14px;
+                            spacing-vertical: 10px;
+                            Row {
+                                Text { text: "Temperature"; color: Theme.text; font-family: Theme.font; font-size: 13px; vertical-alignment: center; min-width: 110px; }
+                                Segmented { items: [{ value: "c", label: "°C", icon: "" }, { value: "f", label: "°F", icon: "" }]; selected: Prefs.unit-temp; picked(v) => { Prefs.units-changed("temp", v); } }
+                            }
+                            Row {
+                                Text { text: "Memory"; color: Theme.text; font-family: Theme.font; font-size: 13px; vertical-alignment: center; }
+                                Segmented { items: [{ value: "gb", label: "GB", icon: "" }, { value: "mb", label: "MB", icon: "" }]; selected: Prefs.unit-memory; picked(v) => { Prefs.units-changed("memory", v); } }
+                            }
+                            Row {
+                                Text { text: "Network"; color: Theme.text; font-family: Theme.font; font-size: 13px; vertical-alignment: center; }
+                                Segmented { items: [{ value: "mbps", label: "Mbps", icon: "" }, { value: "mbs", label: "MB/s", icon: "" }]; selected: Prefs.unit-network; picked(v) => { Prefs.units-changed("network", v); } }
+                            }
+                            Row {
+                                Text { text: "Tray icon"; color: Theme.text; font-family: Theme.font; font-size: 13px; vertical-alignment: center; }
+                                Segmented { items: [{ value: "logo", label: "Logo", icon: "" }, { value: "cpu_temp", label: "CPU temp", icon: "" }, { value: "gpu_temp", label: "GPU temp", icon: "" }, { value: "cpu_usage", label: "CPU %", icon: "" }]; selected: Prefs.tray-icon; picked(v) => { Prefs.tray-icon-changed(v); } }
+                            }
+                        }
+                        ToggleRow { title: "Alerts"; note: "A Windows notification when something stays too hot, memory stays nearly full, or a drive runs low on space. Works from the tray too."; checked: Prefs.alerts; toggled(on) => { Prefs.alerts-changed(on); } }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            opacity: Prefs.alerts ? 1 : 0.45;
+                            LabeledField { label: "CPU above " + Prefs.temp-unit-label; value: Prefs.alert-cpu; changed(t) => { Prefs.alert-field("cpu_temp", t); } }
+                            LabeledField { label: "GPU above " + Prefs.temp-unit-label; value: Prefs.alert-gpu; changed(t) => { Prefs.alert-field("gpu_temp", t); } }
+                            LabeledField { label: "Memory above %"; value: Prefs.alert-ram; changed(t) => { Prefs.alert-field("ram", t); } }
+                            LabeledField { label: "Drive free below %"; value: Prefs.alert-disk; changed(t) => { Prefs.alert-field("disk_free", t); } }
+                        }
+                        Text { text: "Mini overlay"; color: Theme.muted; font-family: Theme.font; font-size: 12px; font-weight: 600; }
+                        ToggleRow { title: "Show the overlay"; note: "A small always-on-top window with your temperatures and usage. Drag it anywhere."; checked: Prefs.overlay-shown; toggled(on) => { Prefs.overlay-changed(on); } }
+                        ToggleRow { title: "Lock it in place"; note: "Clicks go straight through to the game underneath"; checked: Prefs.overlay-locked; toggled(on) => { Prefs.overlay-lock-changed(on); } }
+                        Text { text: "Hotkeys"; color: Theme.muted; font-family: Theme.font; font-size: 12px; font-weight: 600; }
+                        Note { text: "Click a box and press the keys you want. Backspace clears it."; }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            LabeledField {
+                                label: "Open Lumora";
+                                value: Prefs.hotkey-open;
+                                hotkey: true;
+                                key(e) => {
+                                    if (e.text == Key.Tab) { return reject; }
+                                    Prefs.hotkey-key("open", e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift, e.modifiers.meta);
+                                    return accept;
+                                }
+                            }
+                            LabeledField {
+                                label: "Show or hide the overlay";
+                                value: Prefs.hotkey-overlay;
+                                hotkey: true;
+                                key(e) => {
+                                    if (e.text == Key.Tab) { return reject; }
+                                    Prefs.hotkey-key("overlay", e.text, e.modifiers.control, e.modifiers.alt, e.modifiers.shift, e.modifiers.meta);
+                                    return accept;
+                                }
+                            }
+                        }
+                    }
+                    Rule { }
+                    Section {
+                        title: "Updates";
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Note { text: Prefs.update-status; horizontal-stretch: 1; vertical-alignment: center; }
+                            Btn { text: Prefs.update-button; enabled: !Prefs.update-busy; clicked => { Prefs.check-update(); } }
+                        }
+                        ToggleRow { title: "Check automatically"; note: "Lumora looks for new versions in the background and lets you know"; checked: Prefs.auto-update; toggled(on) => { Prefs.auto-update-changed(on); } }
+                    }
+                    Rule { }
+                    Section {
+                        title: "Startup";
+                        ToggleRow { title: "Launch when I sign in"; note: "Your lighting comes back on its own after a restart"; checked: Prefs.launch-at-login; toggled(on) => { Prefs.launch-at-login-changed(on); } }
+                        ToggleRow { title: "Start in the tray"; note: "Open quietly without showing the window"; checked: Prefs.start-minimized; toggled(on) => { Prefs.start-minimized-changed(on); } }
+                        ToggleRow { title: "Keep running when closed"; note: "Closing the window keeps effects playing from the tray"; checked: Prefs.close-to-tray; toggled(on) => { Prefs.close-to-tray-changed(on); } }
+                    }
+                    Text { text: Prefs.about; color: Theme.faint; font-family: Theme.font; font-size: 12px; horizontal-alignment: center; }
+                }
+            }
+        }
+    }
+}
+
+export component Dialog inherits Rectangle {
+    background: #00000099;
+    TouchArea { }
+    Rectangle {
+        width: min(480px, root.width - 48px);
+        height: col.preferred-height;
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        border-radius: 16px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.line;
+        drop-shadow-blur: 48px;
+        drop-shadow-color: #00000080;
+        col := VerticalLayout {
+            padding: 24px;
+            spacing: 12px;
+            Text { text: Dlg.title; color: Theme.text; font-family: Theme.font; font-size: 17px; font-weight: 640; wrap: word-wrap; }
+            if Dlg.text != "": Note { text: Dlg.text; font-size: 13px; }
+            for s in Dlg.steps: HorizontalLayout {
+                spacing: 8px;
+                padding-left: 4px;
+                Text { text: "•"; color: Theme.accent; font-size: 13px; }
+                Note { text: s; font-size: 13px; horizontal-stretch: 1; }
+            }
+            if Dlg.text2 != "": Note { text: Dlg.text2; font-size: 13px; }
+            if Dlg.progress >= 0 && Dlg.progress <= 1: Bar { frac: Dlg.progress; }
+            if Dlg.progress > 1: Bar { frac: 0.35; }
+            if Dlg.status != "": Text { text: Dlg.status; color: Theme.text; font-family: Theme.font; font-size: 12.5px; wrap: word-wrap; }
+            HorizontalLayout {
+                padding-top: 8px;
+                spacing: 8px;
+                alignment: end;
+                if Dlg.secondary != "": Btn { text: Dlg.secondary; enabled: Dlg.secondary-enabled; clicked => { Dlg.secondary-clicked(); } }
+                if Dlg.primary != "": Btn { text: Dlg.primary; primary: true; enabled: Dlg.primary-enabled; clicked => { Dlg.primary-clicked(); } }
+            }
+        }
+    }
+}

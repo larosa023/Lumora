@@ -1,0 +1,45 @@
+// Colors, type and spacing: the same tokens as Lumora's stylesheet. Rust sets
+// them when the theme or accent changes.
+
+import "fonts/Sora-Regular.ttf";
+import "fonts/Sora-Medium.ttf";
+import "fonts/Sora-SemiBold.ttf";
+import "fonts/Sora-Bold.ttf";
+
+export global Theme {
+    in-out property <color> accent: #7c5cff;
+    in-out property <color> on-accent: #ffffff;
+    // The color of the lights right now, tinting the stage.
+    in-out property <color> ambient: #7c5cff;
+
+    in-out property <color> bg: #0f0e17;
+    in-out property <color> surface: #15141e;
+    in-out property <color> raised: #1d1b29;
+    in-out property <color> hover: #24222f;
+    in-out property <color> line: #2a2838;
+    in-out property <color> line-soft: #211f2d;
+    in-out property <color> text: #ecebf5;
+    in-out property <color> muted: #8f8ca6;
+    in-out property <color> faint: #5d5a72;
+    in-out property <color> stage: #0b0a12;
+    in-out property <color> stage-line: #1f1d2b;
+    in-out property <bool> light: false;
+
+    // The stage stays dark in every theme: it's a display case for the glow.
+    out property <color> stage-text: #ecebf5;
+    out property <color> stage-muted: #8f8ca6;
+    out property <color> card: #ffffff08;
+    out property <color> card-line: #ffffff0f;
+
+    out property <color> danger: #ff5a6a;
+    out property <color> ok: #3ddc97;
+    out property <color> warn: #ffb547;
+
+    out property <color> cpu: #c9741a;
+    out property <color> gpu: #1fa98f;
+    out property <color> third: #8b6cff;
+
+    out property <string> font: "Sora";
+    out property <length> radius: 12px;
+    out property <length> radius-small: 8px;
+}

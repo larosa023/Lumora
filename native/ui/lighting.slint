@@ -1,0 +1,594 @@
+// Lighting: the stage with your devices, the effects shelf and the inspector.
+
+import { Theme } from "theme.slint";
+import { App, DeviceCard, EffectTile, ColorChip, ZoneRow } from "state.slint";
+import { Icon, Badge, Btn, Chip, Switch, Slider, Segmented, SegItem, Field } from "widgets.slint";
+
+// The dark rounded display case, tinted by the lights.
+export component StageFrame inherits Rectangle {
+    border-radius: 18px;
+    border-width: 1px;
+    border-color: Theme.stage-line;
+    background: Theme.stage;
+    clip: true;
+    Rectangle {
+        background: @radial-gradient(circle, Theme.ambient.with-alpha(0.20) 0%, Theme.ambient.with-alpha(0.0) 60%);
+        width: parent.width * 1.4;
+        height: parent.height * 1.1;
+        x: (parent.width - self.width) / 2;
+        y: parent.height * 0.45;
+    }
+    Rectangle {
+        background: @radial-gradient(circle, Theme.ambient.with-alpha(0.07) 0%, Theme.ambient.with-alpha(0.0) 70%);
+    }
+    @children
+}
+
+export component StageHead inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> sub;
+    padding-left: 20px;
+    padding-right: 20px;
+    padding-top: 18px;
+    spacing: 16px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: 2px;
+        alignment: start;
+        Text {
+            text: root.title;
+            color: Theme.stage-text;
+            font-family: Theme.font;
+            font-size: 22px;
+            font-weight: 640;
+            overflow: elide;
+        }
+        Text {
+            text: root.sub;
+            color: Theme.stage-muted;
+            font-family: Theme.font;
+            font-size: 13px;
+            wrap: word-wrap;
+        }
+    }
+    @children
+}
+
+component RigCard inherits Rectangle {
+    in property <DeviceCard> card;
+    border-radius: 12px;
+    background: ta.has-hover ? #ffffff0d : #ffffff06;
+    border-width: 1px;
+    border-color: ta.has-hover ? #ffffff1a : #ffffff0d;
+    clip: true;
+    Image {
+        x: 0;
+        y: 0;
+        width: parent.width;
+        height: parent.height - 34px;
+        source: root.card.image;
+        opacity: root.card.hands-off ? 0.3 : 1;
+    }
+    HorizontalLayout {
+        y: parent.height - 30px;
+        height: 22px;
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        Text {
+            text: root.card.name;
+            color: #b9b6cc;
+            font-family: Theme.font;
+            font-size: 12px;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        if root.card.badge != "": Badge {
+            text: root.card.badge;
+            muted: root.card.badge-muted;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { App.select(root.card.id); }
+    }
+}
+
+export component LightingStage inherits StageFrame {
+    VerticalLayout {
+        StageHead {
+            title: App.stage-title;
+            sub: App.stage-sub;
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: end;
+                height: 28px;
+                if App.show-add-board: Chip { text: "Add RAM & motherboard"; icon: "ram"; clicked => { App.add-board(); } }
+                if App.show-sync-all: Chip { text: "Sync all devices"; icon: "reset"; accent: true; clicked => { App.sync-all(); } }
+                if App.stage-chip != "": Chip { text: App.stage-chip; clickable: false; }
+                if App.show-follow-all: Chip { text: "Follow all devices"; icon: "reset"; clicked => { App.follow-all(); } }
+                if App.show-control: Chip {
+                    text: "Controlled by Lumora";
+                    clicked => { App.control-toggled(!App.control-checked); }
+                    Switch {
+                        small: true;
+                        checked: App.control-checked;
+                        y: (parent.height - self.height) / 2;
+                        toggled(on) => { App.control-toggled(on); }
+                    }
+                }
+            }
+        }
+        body := Rectangle {
+            vertical-stretch: 1;
+            changed width => { App.stage-resized(self.width, self.height); }
+            changed height => { App.stage-resized(self.width, self.height); }
+            init => { App.stage-resized(self.width, self.height); }
+
+            if !App.single && App.cards.length > 0: Flickable {
+                x: 16px;
+                y: 8px;
+                width: parent.width - 32px;
+                height: parent.height - 24px;
+                content-height: App.cards-height;
+                for c in App.cards: RigCard {
+                    card: c;
+                    x: c.x;
+                    y: c.y;
+                    width: c.w;
+                    height: c.h;
+                }
+            }
+            if App.single: Image {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: App.zones.length > 0 && !App.hands-off ? parent.height - 150px : parent.height;
+                source: App.single-image;
+                opacity: App.single-dimmed ? 0.3 : 1;
+            }
+            if App.empty-title != "": VerticalLayout {
+                alignment: center;
+                spacing: 8px;
+                padding: 40px;
+                Text {
+                    text: App.empty-title;
+                    color: Theme.stage-text;
+                    font-family: Theme.font;
+                    font-size: 15px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: App.empty-text;
+                    color: Theme.stage-muted;
+                    font-family: Theme.font;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+            if App.single && App.zones.length > 0 && !App.hands-off: Rectangle {
+                x: 16px;
+                width: parent.width - 32px;
+                height: zl.preferred-height;
+                y: parent.height - self.height - 16px;
+                border-radius: 12px;
+                background: #0a0a10b8;
+                border-width: 1px;
+                border-color: #ffffff14;
+                zl := VerticalLayout {
+                    padding: 14px;
+                    spacing: 10px;
+                    VerticalLayout {
+                        spacing: 2px;
+                        Text { text: "LED counts"; color: Theme.stage-text; font-family: Theme.font; font-size: 13px; font-weight: 600; }
+                        Text { text: "Each fan usually has 8 to 16 LEDs. For chained fans, add them up: 3 fans with 12 LEDs each is 36."; color: Theme.stage-muted; font-family: Theme.font; font-size: 12px; wrap: word-wrap; }
+                    }
+                    HorizontalLayout {
+                        spacing: 16px;
+                        alignment: start;
+                        for z in App.zones: VerticalLayout {
+                            spacing: 5px;
+                            Text { text: z.name; color: #b9b6cc; font-family: Theme.font; font-size: 12px; }
+                            Field {
+                                width: 120px;
+                                on-stage: true;
+                                text: z.count;
+                                accepted(t) => { App.zone-size(z.index, t); }
+                            }
+                        }
+                    }
+                }
+            }
+            if App.hands-off: Rectangle {
+                width: min(440px, parent.width - 32px);
+                x: (parent.width - self.width) / 2;
+                height: hl.preferred-height;
+                y: parent.height - self.height - 28px;
+                border-radius: 14px;
+                background: #0a0a10c7;
+                border-width: 1px;
+                border-color: #ffffff14;
+                hl := VerticalLayout {
+                    padding-left: 18px;
+                    padding-right: 18px;
+                    padding-top: 16px;
+                    padding-bottom: 16px;
+                    spacing: 6px;
+                    Text { text: App.hands-off-title; color: Theme.stage-text; font-family: Theme.font; font-size: 14px; font-weight: 600; }
+                    Text { text: App.hands-off-text; color: #a5a2bb; font-family: Theme.font; font-size: 13px; wrap: word-wrap; }
+                    HorizontalLayout {
+                        alignment: start;
+                        padding-top: 6px;
+                        Btn { text: "Control with Lumora"; primary: true; clicked => { App.take-control(); } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The effect thumbnails under the stage.
+export component Shelf inherits Rectangle {
+    property <int> cols: max(1, floor((self.width + 8px) / 104px));
+    property <length> tw: (self.width - (self.cols - 1) * 8px) / self.cols;
+    property <int> rows: ceil(App.tiles.length / self.cols);
+    height: self.rows * 70px + (self.rows - 1) * 8px;
+    for t[i] in App.tiles: Rectangle {
+        x: mod(i, root.cols) * (root.tw + 8px);
+        y: floor(i / root.cols) * 78px;
+        width: root.tw;
+        height: 70px;
+        border-radius: 12px;
+        property <bool> on: t.id == App.effect;
+        background: self.on ? Theme.accent.mix(Theme.surface, 0.09) : ta.has-hover ? Theme.raised : Theme.surface;
+        border-width: self.on ? 2px : 1px;
+        border-color: self.on ? Theme.accent : ta.has-hover ? Theme.line : Theme.line-soft;
+        VerticalLayout {
+            padding-left: 6px;
+            padding-right: 6px;
+            padding-top: 8px;
+            padding-bottom: 10px;
+            spacing: 8px;
+            Rectangle {
+                height: 26px;
+                border-radius: 7px;
+                background: #0b0a12;
+                clip: true;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: t.image;
+                    image-fit: fill;
+                    image-rendering: pixelated;
+                }
+            }
+            Text {
+                text: t.name;
+                color: Theme.text;
+                font-family: Theme.font;
+                font-size: 12px;
+                font-weight: 540;
+                overflow: elide;
+            }
+        }
+        ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { App.pick-effect(t.id); }
+        }
+    }
+}
+
+component ControlLabel inherits HorizontalLayout {
+    in property <string> text;
+    in property <string> value;
+    height: 18px;
+    Text { text: root.text; color: Theme.text; font-family: Theme.font; font-size: 13px; font-weight: 560; horizontal-stretch: 1; }
+    Text { text: root.value; color: Theme.muted; font-family: Theme.font; font-size: 12.5px; }
+}
+
+component PaletteBtn inherits Rectangle {
+    in property <string> name;
+    in property <brush> fill;
+    height: 34px;
+    border-radius: 9px;
+    background: Theme.raised;
+    border-width: 1px;
+    border-color: ta.has-hover ? Theme.line : Theme.line-soft;
+    VerticalLayout {
+        padding: 4px;
+        spacing: 3px;
+        alignment: center;
+        Rectangle { height: 9px; border-radius: 4px; background: root.fill; }
+        Text { text: root.name; color: Theme.muted; font-family: Theme.font; font-size: 10.5px; horizontal-alignment: center; }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { App.palette(root.name); } }
+}
+
+export component Inspector inherits Rectangle {
+    width: 316px;
+    background: Theme.surface;
+    Rectangle { x: 0; width: 1px; background: Theme.line-soft; }
+    VerticalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        padding-top: 20px;
+        padding-bottom: 20px;
+        spacing: 22px;
+        VerticalLayout {
+            spacing: 2px;
+            Text { text: App.effect-name; color: Theme.text; font-family: Theme.font; font-size: 17px; font-weight: 640; }
+            Text { text: App.effect-desc; color: Theme.muted; font-family: Theme.font; font-size: 13px; wrap: word-wrap; }
+        }
+        if App.show-colors: VerticalLayout {
+            spacing: 10px;
+            ControlLabel { text: "Colors"; value: App.color-hint; }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                for c[i] in App.colors: Rectangle {
+                    width: 40px;
+                    height: 40px;
+                    border-radius: 12px;
+                    background: c.color;
+                    border-width: 1px;
+                    border-color: #ffffff24;
+                    drop-shadow-blur: 12px;
+                    drop-shadow-color: c.color.with-alpha(0.6);
+                    drop-shadow-offset-y: 4px;
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { App.color-clicked(i, self.absolute-position.x, self.absolute-position.y + 46px); }
+                    }
+                }
+                if App.can-add-color: Rectangle {
+                    width: 40px;
+                    height: 40px;
+                    border-radius: 12px;
+                    border-width: 1px;
+                    border-color: Theme.line;
+                    background: ata.has-hover ? Theme.hover : transparent;
+                    Icon { name: "plus"; tint: Theme.muted; }
+                    ata := TouchArea { mouse-cursor: pointer; clicked => { App.add-color(); } }
+                }
+            }
+            if App.show-palettes: GridLayout {
+                spacing: 6px;
+                Row {
+                    PaletteBtn { name: "Neon"; fill: @linear-gradient(90deg, #7c5cff 0%, #00d4ff 50%, #ff3da8 100%); }
+                    PaletteBtn { name: "Sunset"; fill: @linear-gradient(90deg, #ff5a1f 0%, #ff3d7f 50%, #7c3dff 100%); }
+                    PaletteBtn { name: "Ocean"; fill: @linear-gradient(90deg, #00ffd5 0%, #00a2ff 50%, #3d3dff 100%); }
+                    PaletteBtn { name: "Forest"; fill: @linear-gradient(90deg, #7dff3d 0%, #00ff85 50%, #00a37a 100%); }
+                }
+                Row {
+                    PaletteBtn { name: "Candy"; fill: @linear-gradient(90deg, #ff7ad9 0%, #ffd1f0 50%, #8ae6ff 100%); }
+                    PaletteBtn { name: "Ember"; fill: @linear-gradient(90deg, #ff1e00 0%, #ff8a00 50%, #ffe066 100%); }
+                    PaletteBtn { name: "Vapor"; fill: @linear-gradient(90deg, #ff71ce 0%, #01cdfe 33%, #b967ff 66%, #fffb96 100%); }
+                    PaletteBtn { name: "Mono"; fill: @linear-gradient(90deg, #ffffff 0%, #5c5c70 100%); }
+                }
+            }
+        }
+        if App.show-speed: VerticalLayout {
+            spacing: 10px;
+            ControlLabel { text: "Speed"; value: round(App.speed); }
+            Slider {
+                value <=> App.speed;
+                moved(v) => { App.speed-changed(v, false); }
+                released(v) => { App.speed-changed(v, true); }
+            }
+        }
+        if App.show-size: VerticalLayout {
+            spacing: 10px;
+            ControlLabel { text: App.size-label; value: round(App.size); }
+            Slider {
+                value <=> App.size;
+                moved(v) => { App.size-changed(v, false); }
+                released(v) => { App.size-changed(v, true); }
+            }
+        }
+        if App.show-direction: VerticalLayout {
+            spacing: 10px;
+            ControlLabel { text: "Direction"; }
+            Segmented {
+                items: App.ripple
+                    ? [{ value: "out", label: "", icon: "out" }, { value: "in", label: "", icon: "in" }]
+                    : [{ value: "left", label: "", icon: "left" }, { value: "right", label: "", icon: "right" }, { value: "up", label: "", icon: "up" }, { value: "down", label: "", icon: "down" }, { value: "out", label: "", icon: "out" }, { value: "in", label: "", icon: "in" }];
+                selected: App.direction;
+                picked(v) => { App.direction-picked(v); }
+            }
+        }
+        if App.show-temp: VerticalLayout {
+            spacing: 10px;
+            ControlLabel { text: "Follows"; }
+            Segmented {
+                items: [{ value: "liquid", label: "Liquid", icon: "" }, { value: "cpu", label: "CPU", icon: "" }, { value: "gpu", label: "GPU", icon: "" }];
+                selected: App.temp-source;
+                picked(v) => { App.temp-source-picked(v); }
+            }
+            Text { text: App.temp-now; color: Theme.faint; font-family: Theme.font; font-size: 11.5px; wrap: word-wrap; }
+            if App.temp-needs-sensor: HorizontalLayout {
+                alignment: start;
+                Btn { text: "Turn on CPU temperature"; small: true; clicked => { App.setup-cpu-sensor(); } }
+            }
+            ControlLabel { text: "First color at"; value: round(App.temp-low) + " °C"; }
+            Slider {
+                minimum: 20;
+                maximum: 95;
+                value <=> App.temp-low;
+                moved(v) => { App.temp-low-changed(v, false); }
+                released(v) => { App.temp-low-changed(v, true); }
+            }
+            ControlLabel { text: "Last color at"; value: round(App.temp-high) + " °C"; }
+            Slider {
+                minimum: 20;
+                maximum: 95;
+                value <=> App.temp-high;
+                moved(v) => { App.temp-high-changed(v, false); }
+                released(v) => { App.temp-high-changed(v, true); }
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+        Rectangle { height: 1px; background: Theme.line-soft; }
+        VerticalLayout {
+            spacing: 10px;
+            ControlLabel { text: "Brightness"; value: round(App.brightness) + "%"; }
+            Slider {
+                value <=> App.brightness;
+                moved(v) => { App.brightness-changed(v, false); }
+                released(v) => { App.brightness-changed(v, true); }
+            }
+            Text { text: "Applies to every device"; color: Theme.faint; font-family: Theme.font; font-size: 11.5px; }
+        }
+    }
+}
+
+// The color picker: saturation/brightness field, hue rail, hex, swatches.
+export component ColorPicker inherits Rectangle {
+    width: 248px;
+    height: col.preferred-height;
+    border-radius: 14px;
+    background: Theme.raised;
+    border-width: 1px;
+    border-color: Theme.line;
+    drop-shadow-blur: 30px;
+    drop-shadow-color: #00000099;
+    drop-shadow-offset-y: 14px;
+    property <color> hue-color: hsv(App.picker-h, 1, 1);
+    property <color> current: hsv(App.picker-h, App.picker-s, App.picker-v);
+    TouchArea { }
+    col := VerticalLayout {
+        padding: 12px;
+        spacing: 10px;
+        field := Rectangle {
+            height: 150px;
+            border-radius: 9px;
+            clip: true;
+            background: root.hue-color;
+            Rectangle { background: @linear-gradient(90deg, #ffffff 0%, #ffffff00 100%); }
+            Rectangle { background: @linear-gradient(180deg, #00000000 0%, #000000 100%); }
+            Rectangle {
+                width: 14px;
+                height: 14px;
+                border-radius: 7px;
+                border-width: 2px;
+                border-color: white;
+                background: root.current;
+                x: App.picker-s * parent.width - 7px;
+                y: (1 - App.picker-v) * parent.height - 7px;
+                drop-shadow-blur: 4px;
+                drop-shadow-color: #00000080;
+            }
+            fta := TouchArea {
+                mouse-cursor: crosshair;
+                function set(px: length, py: length) {
+                    App.picker-s = max(0, min(1, px / parent.width));
+                    App.picker-v = max(0, min(1, 1 - py / parent.height));
+                    App.picker-changed(App.picker-h, App.picker-s, App.picker-v);
+                }
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down) { self.set(self.mouse-x, self.mouse-y); }
+                }
+                moved => { if (self.pressed) { self.set(self.mouse-x, self.mouse-y); } }
+            }
+        }
+        hue := Rectangle {
+            height: 14px;
+            border-radius: 7px;
+            background: @linear-gradient(90deg, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%);
+            Rectangle {
+                width: 14px;
+                height: 14px;
+                border-radius: 7px;
+                border-width: 2px;
+                border-color: white;
+                background: root.hue-color;
+                x: App.picker-h / 360 * (parent.width - self.width);
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                function set(px: length) {
+                    App.picker-h = max(0, min(359.9, px / parent.width * 360));
+                    App.picker-changed(App.picker-h, App.picker-s, App.picker-v);
+                }
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down) { self.set(self.mouse-x); }
+                }
+                moved => { if (self.pressed) { self.set(self.mouse-x); } }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Rectangle {
+                width: 32px;
+                height: 32px;
+                border-radius: 8px;
+                background: root.current;
+                border-width: 1px;
+                border-color: #ffffff24;
+            }
+            Field {
+                horizontal-stretch: 1;
+                text: App.picker-hex;
+                accepted(t) => { App.picker-hex-entered(t); }
+                edited(t) => {
+                    if (t.character-count == 7) { App.picker-hex-entered(t); }
+                }
+            }
+        }
+        // Swatches
+        GridLayout {
+            spacing: 6px;
+            Row {
+                for c in [#ff2d55, #ff3da8, #d63dff, #7c5cff, #3d6bff, #00a2ff, #00d4ff, #00ffd5]: Rectangle {
+                    height: 22px;
+                    border-radius: 6px;
+                    background: c;
+                    border-width: 1px;
+                    border-color: #ffffff1a;
+                    TouchArea { mouse-cursor: pointer; clicked => { App.picker-swatch(c); } }
+                }
+            }
+            Row {
+                for c in [#00ff85, #7dff3d, #e6ff3d, #ffd400, #ff9500, #ff5a1f, #ffd7a8, #ffffff]: Rectangle {
+                    height: 22px;
+                    border-radius: 6px;
+                    background: c;
+                    border-width: 1px;
+                    border-color: #ffffff1a;
+                    TouchArea { mouse-cursor: pointer; clicked => { App.picker-swatch(c); } }
+                }
+            }
+        }
+        if App.recent-colors.length > 0: VerticalLayout {
+            spacing: 6px;
+            Text { text: "Recent"; color: Theme.faint; font-family: Theme.font; font-size: 11px; }
+            HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                for c in App.recent-colors: Rectangle {
+                    width: 22px;
+                    height: 22px;
+                    border-radius: 6px;
+                    background: c;
+                    border-width: 1px;
+                    border-color: #ffffff1a;
+                    TouchArea { mouse-cursor: pointer; clicked => { App.picker-swatch(c); } }
+                }
+            }
+        }
+        if App.picker-can-remove: HorizontalLayout {
+            alignment: start;
+            Rectangle {
+                width: rt.preferred-width + 12px;
+                height: 26px;
+                border-radius: 6px;
+                background: rta.has-hover ? Theme.hover : transparent;
+                rt := Text { text: "Remove color"; color: Theme.accent; font-family: Theme.font; font-size: 12.5px; font-weight: 560; }
+                rta := TouchArea { mouse-cursor: pointer; clicked => { App.picker-remove(); } }
+            }
+        }
+    }
+}
