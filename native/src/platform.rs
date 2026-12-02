@@ -377,6 +377,22 @@ mod imp {
 pub use imp::{launch_at_login, notify, register_hotkeys, set_launch_at_login};
 
 /// Opens a web page in the default browser.
+/// Asks for a picture file (blocking; call it off the UI thread).
+pub fn pick_image() -> Option<std::path::PathBuf> {
+    #[cfg(windows)]
+    {
+        rfd::FileDialog::new()
+            .set_title("Choose a picture")
+            .add_filter("Pictures", &["png", "jpg", "jpeg", "webp", "bmp", "gif"])
+            .pick_file()
+    }
+    #[cfg(not(windows))]
+    {
+        // For testing elsewhere: a picture named in the environment.
+        std::env::var_os("LUMORA_NATIVE_PICTURE").map(Into::into)
+    }
+}
+
 pub fn open_url(url: &str) {
     if !url.starts_with("https://") {
         return;

@@ -51,11 +51,11 @@ pub fn close(c: &Ctl) {
     c.ui().global::<Dlg>().set_kind("".into());
 }
 
-fn status(c: &Ctl, text: &str) {
+pub fn status(c: &Ctl, text: &str) {
     c.ui().global::<Dlg>().set_status(text.into());
 }
 
-fn busy(c: &Ctl, on: bool) {
+pub fn busy(c: &Ctl, on: bool) {
     let ui = c.ui();
     ui.global::<Dlg>().set_primary_enabled(!on);
     ui.global::<Dlg>().set_secondary_enabled(!on);

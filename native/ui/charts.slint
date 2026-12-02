@@ -43,16 +43,16 @@ export struct ChartData {
 
 export component LineChart inherits Rectangle {
     in property <ChartData> data;
-    in property <length> left: 40px;
-    in property <length> right: 54px;
+    in property <length> pad-left: 40px;
+    in property <length> pad-right: 54px;
     in property <bool> show-legend;
     // Reports the pointer (0..1 across the plot), or below 0 when it leaves.
     callback hover(float);
-    callback toggle(int);
-    property <length> top: 10px;
-    property <length> bottom: 22px;
-    property <length> pw: self.width - self.left - self.right;
-    property <length> ph: self.height - self.top - self.bottom;
+    callback resized(length, length);
+    property <length> pad-top: 10px;
+    property <length> pad-bottom: 22px;
+    property <length> pw: self.width - self.pad-left - self.pad-right;
+    property <length> ph: self.height - self.pad-top - self.pad-bottom;
     min-height: 120px;
     if root.data.empty != "": Text {
         text: root.data.empty;
@@ -64,16 +64,16 @@ export component LineChart inherits Rectangle {
     }
     // Grid and axis labels
     for t in root.data.yticks: Rectangle {
-        x: root.left;
-        y: root.top + t.frac * root.ph;
+        x: root.pad-left;
+        y: root.pad-top + t.frac * root.ph;
         width: root.pw;
         height: 1px;
         background: #ffffff0f;
     }
     for t in root.data.yticks: Text {
         x: 0;
-        width: root.left - 6px;
-        y: root.top + t.frac * root.ph - 7px;
+        width: root.pad-left - 6px;
+        y: root.pad-top + t.frac * root.ph - 7px;
         text: t.label;
         color: #8f8ca6;
         font-family: Theme.font;
@@ -81,7 +81,7 @@ export component LineChart inherits Rectangle {
         horizontal-alignment: right;
     }
     for t[i] in root.data.xticks: Text {
-        x: root.left + t.frac * root.pw - (i == 0 ? 0 : i == root.data.xticks.length - 1 ? self.width : self.width / 2);
+        x: root.pad-left + t.frac * root.pw - (i == 0 ? 0 : i == root.data.xticks.length - 1 ? self.width : self.width / 2);
         y: root.height - 16px;
         text: t.label;
         color: #8f8ca6;
@@ -89,17 +89,20 @@ export component LineChart inherits Rectangle {
         font-size: 10.5px;
     }
     plot := Rectangle {
-        x: root.left;
-        y: root.top;
+        x: root.pad-left;
+        y: root.pad-top;
         width: root.pw;
         height: root.ph;
         clip: true;
+        init => { root.resized(self.width, self.height); }
+        changed width => { root.resized(self.width, self.height); }
+        changed height => { root.resized(self.width, self.height); }
         for s in root.data.series: Path {
             visible: !s.hidden && s.area != "";
             width: parent.width;
             height: parent.height;
-            viewbox-width: 1000;
-            viewbox-height: 1000;
+            viewbox-width: self.width / 1px;
+            viewbox-height: self.height / 1px;
             fill: s.color.with-alpha(0.12);
             commands: s.area != "" ? s.area : "M0 0";
         }
@@ -107,8 +110,8 @@ export component LineChart inherits Rectangle {
             visible: !s.hidden && s.commands != "";
             width: parent.width;
             height: parent.height;
-            viewbox-width: 1000;
-            viewbox-height: 1000;
+            viewbox-width: self.width / 1px;
+            viewbox-height: self.height / 1px;
             stroke: s.color;
             stroke-width: 2px;
             stroke-line-join: round;
@@ -117,8 +120,8 @@ export component LineChart inherits Rectangle {
     }
     for s in root.data.series: Text {
         visible: !s.hidden && s.value != "";
-        x: root.width - root.right + 6px;
-        y: root.top + s.end * root.ph - 7px;
+        x: root.width - root.pad-right + 6px;
+        y: root.pad-top + s.end * root.ph - 7px;
         text: s.value;
         color: #ecebf5;
         font-family: Theme.font;
@@ -127,15 +130,15 @@ export component LineChart inherits Rectangle {
     }
     // Hover
     if root.data.tip-x >= 0 && root.data.tip-rows.length > 0: Rectangle {
-        x: root.left + root.data.tip-x * root.pw;
-        y: root.top;
+        x: root.pad-left + root.data.tip-x * root.pw;
+        y: root.pad-top;
         width: 1px;
         height: root.ph;
         background: #ffffff40;
     }
     for r in (root.data.tip-x >= 0 ? root.data.tip-rows : []): Rectangle {
-        x: root.left + root.data.tip-x * root.pw - 4px;
-        y: root.top + r.y * root.ph - 4px;
+        x: root.pad-left + root.data.tip-x * root.pw - 4px;
+        y: root.pad-top + r.y * root.ph - 4px;
         width: 8px;
         height: 8px;
         border-radius: 4px;
@@ -144,9 +147,9 @@ export component LineChart inherits Rectangle {
         border-color: #0b0a12;
     }
     if root.data.tip-x >= 0 && root.data.tip-rows.length > 0: Rectangle {
-        property <length> tx: root.left + root.data.tip-x * root.pw;
+        property <length> tx: root.pad-left + root.data.tip-x * root.pw;
         x: self.tx > root.width / 2 ? self.tx - self.width - 10px : self.tx + 10px;
-        y: root.top + 4px;
+        y: root.pad-top + 4px;
         width: tipl.preferred-width + 20px;
         height: tipl.preferred-height + 14px;
         border-radius: 8px;
@@ -167,8 +170,8 @@ export component LineChart inherits Rectangle {
         }
     }
     TouchArea {
-        x: root.left;
-        y: root.top;
+        x: root.pad-left;
+        y: root.pad-top;
         width: root.pw;
         height: root.ph;
         moved => { root.hover(self.mouse-x / self.width); }
@@ -184,7 +187,7 @@ export component LineChart inherits Rectangle {
 // A legend chip that can hide its series.
 export component LegendKey inherits Rectangle {
     in property <string> name;
-    in property <color> color;
+    in property <color> dot;
     in property <string> value;
     in property <bool> off;
     callback clicked;
@@ -198,7 +201,7 @@ export component LegendKey inherits Rectangle {
     kl := HorizontalLayout {
         x: 10px;
         spacing: 6px;
-        Rectangle { width: 8px; height: 8px; y: (parent.height - self.height) / 2; border-radius: 4px; background: root.color; }
+        Rectangle { width: 8px; height: 8px; y: (parent.height - self.height) / 2; border-radius: 4px; background: root.dot; }
         Text { text: root.name; color: #b9b6cc; font-family: Theme.font; font-size: 12px; vertical-alignment: center; }
         Text { text: root.value; color: #ecebf5; font-family: Theme.font; font-size: 12px; font-weight: 600; vertical-alignment: center; }
     }
@@ -226,8 +229,13 @@ export struct CurveData {
 // handles to drag.
 export component CurveView inherits Rectangle {
     in property <CurveData> data;
+    // Pressed at (x, y) in 0..1 of the plot (w × h px): returns the handle
+    // to drag, or -1.
+    callback press(float, float, float, float) -> int;
+    callback resized(length, length);
     // Handle `i` moved to (x, y) in 0..1 of the plot; `done` on release.
     callback drag(int, float, float, bool);
+    property <int> held: -1;
     property <length> pad: 26px;
     height: 220px;
     property <length> pw: self.width - 2 * self.pad;
@@ -271,19 +279,22 @@ export component CurveView inherits Rectangle {
         y: root.pad;
         width: root.pw;
         height: root.ph;
+        init => { root.resized(self.width, self.height); }
+        changed width => { root.resized(self.width, self.height); }
+        changed height => { root.resized(self.width, self.height); }
         Path {
             width: parent.width;
             height: parent.height;
-            viewbox-width: 1000;
-            viewbox-height: 1000;
+            viewbox-width: self.width / 1px;
+            viewbox-height: self.height / 1px;
             fill: Theme.accent.with-alpha(0.14);
             commands: root.data.area != "" ? root.data.area : "M0 0";
         }
         Path {
             width: parent.width;
             height: parent.height;
-            viewbox-width: 1000;
-            viewbox-height: 1000;
+            viewbox-width: self.width / 1px;
+            viewbox-height: self.height / 1px;
             stroke: Theme.accent;
             stroke-width: 2.5px;
             stroke-line-join: round;
@@ -311,22 +322,33 @@ export component CurveView inherits Rectangle {
             width: 16px;
             height: 16px;
             border-radius: 8px;
-            background: hta.pressed ? white : Theme.accent;
+            background: h.i == root.held ? white : Theme.accent;
             border-width: 2px;
             border-color: white;
             drop-shadow-blur: 6px;
             drop-shadow-color: #00000080;
-            hta := TouchArea {
-                mouse-cursor: move;
-                moved => {
-                    if (self.pressed) {
-                        root.drag(h.i, (parent.x + self.mouse-x) / root.pw, (parent.y + self.mouse-y) / root.ph, false);
-                    }
+        }
+        // One area for every handle, so redrawing the handles while
+        // dragging doesn't drop the drag.
+        TouchArea {
+            x: -10px;
+            y: -10px;
+            width: parent.width + 20px;
+            height: parent.height + 20px;
+            enabled: root.data.handles.length > 0;
+            mouse-cursor: root.held >= 0 ? move : pointer;
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                    root.held = root.press((self.mouse-x - 10px) / root.pw, (self.mouse-y - 10px) / root.ph, root.pw / 1px, root.ph / 1px);
                 }
-                pointer-event(e) => {
-                    if (e.kind == PointerEventKind.up) {
-                        root.drag(h.i, (parent.x + self.mouse-x) / root.pw, (parent.y + self.mouse-y) / root.ph, true);
-                    }
+                if (e.kind == PointerEventKind.up && root.held >= 0) {
+                    root.drag(root.held, (self.mouse-x - 10px) / root.pw, (self.mouse-y - 10px) / root.ph, true);
+                    root.held = -1;
+                }
+            }
+            moved => {
+                if (self.pressed && root.held >= 0) {
+                    root.drag(root.held, (self.mouse-x - 10px) / root.pw, (self.mouse-y - 10px) / root.ph, false);
                 }
             }
         }

@@ -6,8 +6,9 @@ import { Toast } from "widgets.slint";
 import { TitleBar, Sidebar, ProfileMenu } from "shell.slint";
 import { LightingStage, Shelf, Inspector, ColorPicker } from "lighting.slint";
 import { SettingsSheet, Dialog, Prefs, Dlg } from "settings.slint";
+import { CoolerStage, Cool } from "cooling.slint";
 
-export { Theme, App, Prefs, Dlg }
+export { Theme, App, Prefs, Dlg, Cool }
 
 export component AppWindow inherits Window {
     title: "Lumora Native";
@@ -57,6 +58,7 @@ export component AppWindow inherits Window {
                 horizontal-stretch: 1;
                 if App.page == "lighting": LightingStage { vertical-stretch: 1; }
                 if App.page == "lighting": Shelf { }
+                if App.page == "cooler": CoolerStage { vertical-stretch: 1; }
             }
             if App.page == "lighting": Inspector { }
         }

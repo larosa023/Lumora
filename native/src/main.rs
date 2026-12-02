@@ -190,6 +190,19 @@ fn main() {
                 "settings" => settings::open(c),
                 "full-access" => dialogs::open_full_access(c),
                 "profiles" => {}
+                w if w.starts_with("cooler") => {
+                    let n: usize = w.rsplit(':').next().and_then(|n| n.parse().ok()).unwrap_or(1);
+                    if let Some(r) = cooling::nav_rows(c).get(n) {
+                        let id = r.id.to_string();
+                        c.select(&id, false);
+                        if what.starts_with("cooler-on") {
+                            cooling::take_over_now(c, id.trim_start_matches("cooler:"));
+                        }
+                        if let Some(y) = std::env::var("LUMORA_NATIVE_SCROLL").ok().and_then(|y| y.parse::<f32>().ok()) {
+                            c.ui().global::<Cool>().set_scroll_y(-y);
+                        }
+                    }
+                }
                 id => c.select(id, false),
             })
         });

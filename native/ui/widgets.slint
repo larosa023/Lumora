@@ -139,7 +139,7 @@ export component IconBtn inherits Rectangle {
 }
 
 export component Switch inherits Rectangle {
-    in-out property <bool> checked;
+    in property <bool> checked;
     in property <bool> small;
     in property <bool> enabled: true;
     callback toggled(bool);
@@ -161,10 +161,8 @@ export component Switch inherits Rectangle {
     TouchArea {
         enabled: root.enabled;
         mouse-cursor: pointer;
-        clicked => {
-            root.checked = !root.checked;
-            root.toggled(root.checked);
-        }
+        // The owner flips `checked` (so it never drifts from the model).
+        clicked => { root.toggled(!root.checked); }
     }
 }
 
