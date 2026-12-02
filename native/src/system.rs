@@ -19,3 +19,6 @@ pub fn overlay_shown() -> bool {
     false
 }
 pub fn overlay_close_all() {}
+pub fn lock_overlay(_c: &mut Ctl, _on: bool) {}
+pub fn units_changed(_c: &mut Ctl) {}
+pub fn helper_ready(_c: &mut Ctl) {}

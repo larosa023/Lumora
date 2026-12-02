@@ -17,8 +17,10 @@ mod lighting;
 mod monitor;
 mod platform;
 mod render;
+mod report;
 mod settings;
 mod system;
+mod updater;
 
 use std::sync::Arc;
 
@@ -146,6 +148,8 @@ fn main() {
     let st = load_state();
     if let (Some(w), Some(h)) = (st.w, st.h) {
         ui.window().set_size(slint::PhysicalSize::new(w.max(800), h.max(560)));
+    } else {
+        ui.window().set_size(slint::LogicalSize::new(1200.0, 780.0));
     }
     if let (Some(x), Some(y)) = (st.x, st.y) {
         ui.window().set_position(slint::PhysicalPosition::new(x, y));
@@ -161,6 +165,36 @@ fn main() {
         with(|c| c.window_visible = false);
     }
     core.engine.set_preview(!start_hidden);
+
+    {
+        use slint::winit_030::{winit, WinitWindowAccessor};
+        ui.window().on_winit_window_event(|_, ev| {
+            if let winit::event::WindowEvent::MouseInput { state: winit::event::ElementState::Pressed, button, .. } = ev {
+                match button {
+                    winit::event::MouseButton::Back => with(|c| c.go_back()),
+                    winit::event::MouseButton::Forward => with(|c| c.go_forward()),
+                    _ => {}
+                }
+            }
+            slint::winit_030::EventResult::Propagate
+        });
+    }
+    dialogs::spawn_update_checks(core.clone());
+    post(dialogs::check_classic_running);
+    // For checking pages without clicking (screenshots): LUMORA_NATIVE_OPEN=sys:cpu, settings…
+    if let Ok(what) = std::env::var("LUMORA_NATIVE_OPEN") {
+        let t = slint::Timer::default();
+        t.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(2500), move || {
+            let what = what.clone();
+            with(move |c| match what.as_str() {
+                "settings" => settings::open(c),
+                "full-access" => dialogs::open_full_access(c),
+                "profiles" => {}
+                id => c.select(id, false),
+            })
+        });
+        std::mem::forget(t);
+    }
 
     ui.window().on_close_requested(|| {
         with(platform::close_requested);
@@ -230,6 +264,9 @@ fn wire(ui: &AppWindow) {
         })
     });
     a.on_conn_action_clicked(|| with(|c| settings::open(c)));
+    a.on_open_settings(|| with(settings::open));
+    a.on_open_update(|| with(dialogs::open_update));
+    a.on_overlay_switch(|on| with(|c| system::toggle_overlay(c, Some(on))));
 
     // Stage
     a.on_stage_resized(|w, h| {

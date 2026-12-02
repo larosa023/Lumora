@@ -5,8 +5,9 @@ import { App, NavRow, DeviceCard, EffectTile, ColorChip, ZoneRow, ProfileRow, Th
 import { Toast } from "widgets.slint";
 import { TitleBar, Sidebar, ProfileMenu } from "shell.slint";
 import { LightingStage, Shelf, Inspector, ColorPicker } from "lighting.slint";
+import { SettingsSheet, Dialog, Prefs, Dlg } from "settings.slint";
 
-export { Theme, App }
+export { Theme, App, Prefs, Dlg }
 
 export component AppWindow inherits Window {
     title: "Lumora Native";
@@ -28,19 +29,19 @@ export component AppWindow inherits Window {
             if (e.modifiers.alt && e.text == Key.LeftArrow) { App.back(); return accept; }
             if (e.modifiers.alt && e.text == Key.RightArrow) { App.forward(); return accept; }
             if (e.text == Key.Escape) {
-                root.profile-open = false;
-                App.picker-open = false;
+                if (App.picker-open) {
+                    App.picker-open = false;
+                    App.picker-closed();
+                } else if (root.profile-open) {
+                    root.profile-open = false;
+                } else if (Dlg.kind != "") {
+                    Dlg.secondary-clicked();
+                } else {
+                    App.settings-open = false;
+                }
                 return accept;
             }
             reject
-        }
-    }
-
-    // Mouse back/forward buttons.
-    TouchArea {
-        pointer-event(e) => {
-            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.back) { App.back(); }
-            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.forward) { App.forward(); }
         }
     }
 
@@ -70,6 +71,14 @@ export component AppWindow inherits Window {
         TouchArea { x: parent.width - 12px; y: parent.height - 12px; width: 12px; height: 12px; mouse-cursor: nwse-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { App.resize-window("se"); } } }
         TouchArea { x: 0; y: parent.height - 12px; width: 12px; height: 12px; mouse-cursor: nesw-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { App.resize-window("sw"); } } }
     }
+
+    if App.settings-open: SettingsSheet {
+        close => {
+            App.settings-open = false;
+            App.picker-open = false;
+        }
+    }
+    if Dlg.kind != "": Dialog { }
 
     // Profile menu
     if root.profile-open: TouchArea {

@@ -376,6 +376,51 @@ mod imp {
 
 pub use imp::{launch_at_login, notify, register_hotkeys, set_launch_at_login};
 
+/// Opens a web page in the default browser.
+pub fn open_url(url: &str) {
+    if !url.starts_with("https://") {
+        return;
+    }
+    #[cfg(windows)]
+    let _ = std::process::Command::new("rundll32").args(["url.dll,FileProtocolHandler", url]).spawn();
+    #[cfg(not(windows))]
+    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
+}
+
+/// Puts text on the clipboard.
+pub fn copy_text(text: &str) -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData};
+        use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+        const CF_UNICODETEXT: u32 = 13;
+        let wide: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
+        // SAFETY: the usual clipboard dance; the system owns the memory after SetClipboardData.
+        unsafe {
+            if OpenClipboard(std::ptr::null_mut()) == 0 {
+                return false;
+            }
+            EmptyClipboard();
+            let h = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2);
+            if h.is_null() {
+                CloseClipboard();
+                return false;
+            }
+            let p = GlobalLock(h) as *mut u16;
+            std::ptr::copy_nonoverlapping(wide.as_ptr(), p, wide.len());
+            GlobalUnlock(h);
+            let ok = !SetClipboardData(CF_UNICODETEXT, h).is_null();
+            CloseClipboard();
+            ok
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        println!("{text}");
+        false
+    }
+}
+
 /// Starts the tray, hotkeys and the system monitor.
 pub fn start(ui: &AppWindow, core: Arc<Core>) {
     imp::build_tray();

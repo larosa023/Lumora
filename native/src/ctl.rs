@@ -566,13 +566,18 @@ impl Ctl {
     }
 
     pub fn close_picker(&mut self) {
-        if self.picker.take().is_some() {
+        if let Some(target) = self.picker.take() {
             let ui = self.ui();
             let hex = ui.global::<App>().get_picker_hex().to_string();
             if let Some(c) = Rgb::from_hex(&hex) {
                 remember_recent(c);
             }
             ui.global::<App>().set_picker_open(false);
+            match target {
+                PickerTarget::Accent => crate::settings::save_accent(self),
+                PickerTarget::Cooler(what) => crate::cooling::picker_closed(self, &what),
+                PickerTarget::EffectColor(_) => {}
+            }
         }
     }
 

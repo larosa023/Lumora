@@ -1,0 +1,334 @@
+// Line charts and the fan-curve editor. Rust lays out the lines in a 0..1000
+// by 0..1000 box (y down); these components stretch it over the chart area
+// and put the labels in place.
+
+import { Theme } from "theme.slint";
+
+export struct Tick {
+    frac: float,
+    label: string,
+}
+
+export struct Series {
+    name: string,
+    color: color,
+    // Path commands in the 1000×1000 box.
+    commands: string,
+    area: string,
+    // The latest value, shown at the right edge.
+    value: string,
+    // Where the right-edge label sits (0 = top, 1 = bottom).
+    end: float,
+    hidden: bool,
+}
+
+export struct TipRow {
+    name: string,
+    color: color,
+    value: string,
+    // Dot position (0..1).
+    y: float,
+}
+
+export struct ChartData {
+    series: [Series],
+    yticks: [Tick],
+    xticks: [Tick],
+    // Hover: where the crosshair is (0..1) and what it shows.
+    tip-x: float,
+    tip-title: string,
+    tip-rows: [TipRow],
+    empty: string,
+}
+
+export component LineChart inherits Rectangle {
+    in property <ChartData> data;
+    in property <length> left: 40px;
+    in property <length> right: 54px;
+    in property <bool> show-legend;
+    // Reports the pointer (0..1 across the plot), or below 0 when it leaves.
+    callback hover(float);
+    callback toggle(int);
+    property <length> top: 10px;
+    property <length> bottom: 22px;
+    property <length> pw: self.width - self.left - self.right;
+    property <length> ph: self.height - self.top - self.bottom;
+    min-height: 120px;
+    if root.data.empty != "": Text {
+        text: root.data.empty;
+        color: Theme.stage-muted;
+        font-family: Theme.font;
+        font-size: 12.5px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    // Grid and axis labels
+    for t in root.data.yticks: Rectangle {
+        x: root.left;
+        y: root.top + t.frac * root.ph;
+        width: root.pw;
+        height: 1px;
+        background: #ffffff0f;
+    }
+    for t in root.data.yticks: Text {
+        x: 0;
+        width: root.left - 6px;
+        y: root.top + t.frac * root.ph - 7px;
+        text: t.label;
+        color: #8f8ca6;
+        font-family: Theme.font;
+        font-size: 10.5px;
+        horizontal-alignment: right;
+    }
+    for t[i] in root.data.xticks: Text {
+        x: root.left + t.frac * root.pw - (i == 0 ? 0 : i == root.data.xticks.length - 1 ? self.width : self.width / 2);
+        y: root.height - 16px;
+        text: t.label;
+        color: #8f8ca6;
+        font-family: Theme.font;
+        font-size: 10.5px;
+    }
+    plot := Rectangle {
+        x: root.left;
+        y: root.top;
+        width: root.pw;
+        height: root.ph;
+        clip: true;
+        for s in root.data.series: Path {
+            visible: !s.hidden && s.area != "";
+            width: parent.width;
+            height: parent.height;
+            viewbox-width: 1000;
+            viewbox-height: 1000;
+            fill: s.color.with-alpha(0.12);
+            commands: s.area != "" ? s.area : "M0 0";
+        }
+        for s in root.data.series: Path {
+            visible: !s.hidden && s.commands != "";
+            width: parent.width;
+            height: parent.height;
+            viewbox-width: 1000;
+            viewbox-height: 1000;
+            stroke: s.color;
+            stroke-width: 2px;
+            stroke-line-join: round;
+            commands: s.commands != "" ? s.commands : "M0 0";
+        }
+    }
+    for s in root.data.series: Text {
+        visible: !s.hidden && s.value != "";
+        x: root.width - root.right + 6px;
+        y: root.top + s.end * root.ph - 7px;
+        text: s.value;
+        color: #ecebf5;
+        font-family: Theme.font;
+        font-size: 11.5px;
+        font-weight: 600;
+    }
+    // Hover
+    if root.data.tip-x >= 0 && root.data.tip-rows.length > 0: Rectangle {
+        x: root.left + root.data.tip-x * root.pw;
+        y: root.top;
+        width: 1px;
+        height: root.ph;
+        background: #ffffff40;
+    }
+    for r in (root.data.tip-x >= 0 ? root.data.tip-rows : []): Rectangle {
+        x: root.left + root.data.tip-x * root.pw - 4px;
+        y: root.top + r.y * root.ph - 4px;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: r.color;
+        border-width: 2px;
+        border-color: #0b0a12;
+    }
+    if root.data.tip-x >= 0 && root.data.tip-rows.length > 0: Rectangle {
+        property <length> tx: root.left + root.data.tip-x * root.pw;
+        x: self.tx > root.width / 2 ? self.tx - self.width - 10px : self.tx + 10px;
+        y: root.top + 4px;
+        width: tipl.preferred-width + 20px;
+        height: tipl.preferred-height + 14px;
+        border-radius: 8px;
+        background: #1d1b29f2;
+        border-width: 1px;
+        border-color: #ffffff1a;
+        tipl := VerticalLayout {
+            x: 10px;
+            y: 7px;
+            spacing: 3px;
+            Text { text: root.data.tip-title; color: #8f8ca6; font-family: Theme.font; font-size: 11px; }
+            for r in root.data.tip-rows: HorizontalLayout {
+                spacing: 6px;
+                Rectangle { width: 7px; height: 7px; y: (parent.height - self.height) / 2; border-radius: 4px; background: r.color; }
+                Text { text: r.name; color: #ecebf5; font-family: Theme.font; font-size: 11.5px; }
+                Text { text: r.value; color: #ecebf5; font-family: Theme.font; font-size: 11.5px; font-weight: 600; }
+            }
+        }
+    }
+    TouchArea {
+        x: root.left;
+        y: root.top;
+        width: root.pw;
+        height: root.ph;
+        moved => { root.hover(self.mouse-x / self.width); }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.move) { root.hover(self.mouse-x / self.width); }
+        }
+        changed has-hover => {
+            if (!self.has-hover) { root.hover(-1); }
+        }
+    }
+}
+
+// A legend chip that can hide its series.
+export component LegendKey inherits Rectangle {
+    in property <string> name;
+    in property <color> color;
+    in property <string> value;
+    in property <bool> off;
+    callback clicked;
+    height: 26px;
+    width: kl.preferred-width + 20px;
+    border-radius: 13px;
+    background: ta.has-hover ? #ffffff14 : #ffffff0a;
+    border-width: 1px;
+    border-color: #ffffff14;
+    opacity: root.off ? 0.45 : 1;
+    kl := HorizontalLayout {
+        x: 10px;
+        spacing: 6px;
+        Rectangle { width: 8px; height: 8px; y: (parent.height - self.height) / 2; border-radius: 4px; background: root.color; }
+        Text { text: root.name; color: #b9b6cc; font-family: Theme.font; font-size: 12px; vertical-alignment: center; }
+        Text { text: root.value; color: #ecebf5; font-family: Theme.font; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export struct CurveHandle {
+    i: int,
+    x: float,
+    y: float,
+}
+
+export struct CurveData {
+    line: string,
+    area: string,
+    xticks: [Tick],
+    yticks: [Tick],
+    handles: [CurveHandle],
+    has-now: bool,
+    now-x: float,
+    now-y: float,
+}
+
+// A fan curve: duty (up) by temperature (across). Custom curves have
+// handles to drag.
+export component CurveView inherits Rectangle {
+    in property <CurveData> data;
+    // Handle `i` moved to (x, y) in 0..1 of the plot; `done` on release.
+    callback drag(int, float, float, bool);
+    property <length> pad: 26px;
+    height: 220px;
+    property <length> pw: self.width - 2 * self.pad;
+    property <length> ph: self.height - 2 * self.pad;
+    for t in root.data.yticks: Rectangle {
+        x: root.pad;
+        y: root.pad + t.frac * root.ph;
+        width: root.pw;
+        height: 1px;
+        background: #ffffff0d;
+    }
+    for t in root.data.yticks: Text {
+        x: 0;
+        width: root.pad - 6px;
+        y: root.pad + t.frac * root.ph - 7px;
+        text: t.label;
+        color: #6d6a84;
+        font-family: Theme.font;
+        font-size: 10.5px;
+        horizontal-alignment: right;
+    }
+    for t in root.data.xticks: Rectangle {
+        x: root.pad + t.frac * root.pw;
+        y: root.pad;
+        width: 1px;
+        height: root.ph;
+        background: #ffffff0d;
+    }
+    for t in root.data.xticks: Text {
+        x: root.pad + t.frac * root.pw - 12px;
+        width: 24px;
+        y: root.height - 18px;
+        text: t.label;
+        color: #6d6a84;
+        font-family: Theme.font;
+        font-size: 10.5px;
+        horizontal-alignment: center;
+    }
+    Rectangle {
+        x: root.pad;
+        y: root.pad;
+        width: root.pw;
+        height: root.ph;
+        Path {
+            width: parent.width;
+            height: parent.height;
+            viewbox-width: 1000;
+            viewbox-height: 1000;
+            fill: Theme.accent.with-alpha(0.14);
+            commands: root.data.area != "" ? root.data.area : "M0 0";
+        }
+        Path {
+            width: parent.width;
+            height: parent.height;
+            viewbox-width: 1000;
+            viewbox-height: 1000;
+            stroke: Theme.accent;
+            stroke-width: 2.5px;
+            stroke-line-join: round;
+            commands: root.data.line != "" ? root.data.line : "M0 0";
+        }
+        if root.data.has-now: Rectangle {
+            x: root.data.now-x * parent.width;
+            width: 1px;
+            height: parent.height;
+            background: #ffffff4d;
+        }
+        if root.data.has-now: Rectangle {
+            x: root.data.now-x * parent.width - 5px;
+            y: root.data.now-y * parent.height - 5px;
+            width: 10px;
+            height: 10px;
+            border-radius: 5px;
+            background: white;
+            border-width: 2px;
+            border-color: Theme.accent;
+        }
+        for h in root.data.handles: Rectangle {
+            x: h.x * parent.width - 8px;
+            y: h.y * parent.height - 8px;
+            width: 16px;
+            height: 16px;
+            border-radius: 8px;
+            background: hta.pressed ? white : Theme.accent;
+            border-width: 2px;
+            border-color: white;
+            drop-shadow-blur: 6px;
+            drop-shadow-color: #00000080;
+            hta := TouchArea {
+                mouse-cursor: move;
+                moved => {
+                    if (self.pressed) {
+                        root.drag(h.i, (parent.x + self.mouse-x) / root.pw, (parent.y + self.mouse-y) / root.ph, false);
+                    }
+                }
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.up) {
+                        root.drag(h.i, (parent.x + self.mouse-x) / root.pw, (parent.y + self.mouse-y) / root.ph, true);
+                    }
+                }
+            }
+        }
+    }
+}

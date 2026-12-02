@@ -14,3 +14,4 @@ pub fn nav_rows(_c: &Ctl) -> Vec<NavRow> {
 pub fn render_page(_c: &mut Ctl) {}
 pub fn render_head(_c: &Ctl) {}
 pub fn color_picked(_c: &mut Ctl, _what: &str, _col: Rgb) {}
+pub fn picker_closed(_c: &mut Ctl, _what: &str) {}
