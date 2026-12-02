@@ -1,0 +1,398 @@
+//! The window's place on the desktop: dragging and resizing the frameless
+//! window, the tray icon and menu, hotkeys, notifications, start-with-Windows
+//! and one-copy-at-a-time.
+
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::Arc;
+
+use slint::winit_030::{winit, WinitWindowAccessor};
+use slint::ComponentHandle;
+
+use crate::core::Core;
+use crate::ctl::{post, Ctl};
+use crate::{App, AppWindow};
+
+/// Where a running Lumora Native listens for "show yourself".
+const INSTANCE_PORT: u16 = 6751;
+
+/// `true` if this is the only copy; otherwise asks the running one to show
+/// itself and returns `false`.
+pub fn single_instance(on_show: impl Fn() + Send + 'static) -> bool {
+    match TcpListener::bind(("127.0.0.1", INSTANCE_PORT)) {
+        Ok(l) => {
+            std::thread::spawn(move || {
+                for s in l.incoming().flatten() {
+                    let mut s = s;
+                    let mut buf = [0u8; 16];
+                    let n = s.read(&mut buf).unwrap_or(0);
+                    if &buf[..n] == b"lumora-show" {
+                        on_show();
+                    }
+                }
+            });
+            true
+        }
+        Err(_) => {
+            if let Ok(mut s) = TcpStream::connect(("127.0.0.1", INSTANCE_PORT)) {
+                let _ = s.write_all(b"lumora-show");
+                false
+            } else {
+                // Something else has the port: run anyway.
+                true
+            }
+        }
+    }
+}
+
+pub fn show_window(c: &mut Ctl) {
+    let ui = c.ui();
+    if !c.window_visible {
+        let _ = ui.show();
+        c.window_visible = true;
+        c.core.engine.set_preview(true);
+        c.lt.drop_views();
+        c.render_all();
+    }
+    ui.window().set_minimized(false);
+    ui.window().with_winit_window(|w| w.focus_window());
+}
+
+pub fn drag(c: &mut Ctl) {
+    c.ui().window().with_winit_window(|w| {
+        let _ = w.drag_window();
+    });
+}
+
+pub fn resize(c: &mut Ctl, dir: &str) {
+    use winit::window::ResizeDirection as D;
+    let d = match dir {
+        "n" => D::North,
+        "s" => D::South,
+        "e" => D::East,
+        "w" => D::West,
+        "se" => D::SouthEast,
+        "sw" => D::SouthWest,
+        "ne" => D::NorthEast,
+        _ => D::NorthWest,
+    };
+    c.ui().window().with_winit_window(|w| {
+        let _ = w.drag_resize_window(d);
+    });
+}
+
+pub fn minimize(c: &mut Ctl) {
+    c.ui().window().set_minimized(true);
+}
+
+pub fn toggle_maximize(c: &mut Ctl) {
+    let ui = c.ui();
+    let max = !ui.window().is_maximized();
+    ui.window().set_maximized(max);
+    ui.global::<App>().set_maximized(max);
+    c.lt.drop_views();
+}
+
+/// The close button: to the tray, or quit.
+pub fn close_requested(c: &mut Ctl) {
+    let ui = c.ui();
+    save_geometry(&ui);
+    c.core.monitor.window_closed();
+    crate::system::leave(c);
+    if c.core.settings().close_to_tray {
+        let _ = ui.hide();
+        c.window_visible = false;
+        c.core.engine.set_preview(false);
+        c.lt.drop_views();
+        c.lt.last.clear();
+    } else {
+        quit();
+    }
+}
+
+pub fn quit() {
+    crate::system::overlay_close_all();
+    let _ = slint::quit_event_loop();
+}
+
+fn save_geometry(ui: &AppWindow) {
+    let w = ui.window();
+    let max = w.is_maximized();
+    let size = w.size();
+    let pos = w.position();
+    crate::save_state_pub(move |s| {
+        s.maximized = max;
+        if !max {
+            s.w = Some(size.width);
+            s.h = Some(size.height);
+            s.x = Some(pos.x);
+            s.y = Some(pos.y);
+        }
+    });
+}
+
+// ---- Tray, hotkeys, notifications (Windows) -------------------------------------
+
+#[cfg(windows)]
+mod imp {
+    use super::*;
+    use std::cell::RefCell;
+    use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+    use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
+
+    pub struct Tray {
+        pub icon: TrayIcon,
+        pub toggle: MenuItem,
+        pub overlay: MenuItem,
+        pub plans: Vec<(String, CheckMenuItem)>,
+    }
+
+    thread_local! {
+        pub static TRAY: RefCell<Option<Tray>> = const { RefCell::new(None) };
+        pub static HOTKEYS: RefCell<Option<(global_hotkey::GlobalHotKeyManager, Vec<(global_hotkey::hotkey::HotKey, &'static str)>)>> = const { RefCell::new(None) };
+    }
+
+    pub fn logo() -> Option<Icon> {
+        let png = include_bytes!("../ui/logo.png");
+        let decoder = png::Decoder::new(std::io::Cursor::new(&png[..]));
+        let mut reader = decoder.read_info().ok()?;
+        let mut buf = vec![0; reader.output_buffer_size()?];
+        let info = reader.next_frame(&mut buf).ok()?;
+        Icon::from_rgba(buf[..info.buffer_size()].to_vec(), info.width, info.height).ok()
+    }
+
+    pub fn build_tray() {
+        let menu = Menu::new();
+        let show = MenuItem::with_id("show", "Open Lumora Native", true, None);
+        let toggle = MenuItem::with_id("toggle", "Turn lights off", true, None);
+        let overlay = MenuItem::with_id("overlay", "Show overlay", true, None);
+        let plans: Vec<(String, CheckMenuItem)> = lumora_core::monitor::power::plans()
+            .into_iter()
+            .map(|p| {
+                let item = CheckMenuItem::with_id(format!("plan:{}", p.id), &p.name, true, p.active, None);
+                (p.id, item)
+            })
+            .collect();
+        let power = Submenu::with_id("power", "Power plan", !plans.is_empty());
+        for (_, i) in &plans {
+            let _ = power.append(i);
+        }
+        let quit = MenuItem::with_id("quit", "Quit", true, None);
+        let _ = menu.append_items(&[&show, &toggle, &overlay, &power, &PredefinedMenuItem::separator(), &quit]);
+        let mut b = TrayIconBuilder::new().with_tooltip("Lumora Native").with_menu(Box::new(menu)).with_menu_on_left_click(false);
+        if let Some(i) = logo() {
+            b = b.with_icon(i);
+        }
+        let Ok(icon) = b.build() else { return };
+        TRAY.with(|t| *t.borrow_mut() = Some(Tray { icon, toggle, overlay, plans }));
+
+        MenuEvent::set_event_handler(Some(|e: MenuEvent| {
+            let id = e.id().0.clone();
+            post(move |c| match id.as_str() {
+                "show" => super::show_window(c),
+                "toggle" => {
+                    let on = !c.lt.snap.enabled;
+                    c.lt.snap.enabled = on;
+                    c.core.set_enabled(on);
+                    c.render_power();
+                    super::sync_tray(c);
+                }
+                "overlay" => crate::system::toggle_overlay(c, None),
+                "quit" => super::quit(),
+                other => {
+                    if let Some(plan) = other.strip_prefix("plan:") {
+                        let _ = lumora_core::monitor::power::set_plan(plan);
+                        sync_plans();
+                    }
+                }
+            });
+        }));
+        TrayIconEvent::set_event_handler(Some(|e: TrayIconEvent| match e {
+            TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } => {
+                post(super::show_window);
+            }
+            TrayIconEvent::Click { button: MouseButton::Right, button_state: MouseButtonState::Down, .. } => {
+                post(|_| sync_plans());
+            }
+            _ => {}
+        }));
+    }
+
+    pub fn sync_plans() {
+        let plans = lumora_core::monitor::power::plans();
+        TRAY.with(|t| {
+            if let Some(t) = t.borrow().as_ref() {
+                for (id, item) in &t.plans {
+                    item.set_checked(plans.iter().any(|p| &p.id == id && p.active));
+                }
+            }
+        });
+    }
+
+    pub fn set_tray_text(lights_on: bool, overlay_shown: bool) {
+        TRAY.with(|t| {
+            if let Some(t) = t.borrow().as_ref() {
+                t.toggle.set_text(if lights_on { "Turn lights off" } else { "Turn lights on" });
+                t.overlay.set_text(if overlay_shown { "Hide overlay" } else { "Show overlay" });
+            }
+        });
+    }
+
+    pub fn set_tray_icon(shown: Option<(String, [u8; 3])>) {
+        let icon = match shown {
+            Some((text, color)) => {
+                let n = lumora_core::monitor::tray_icon::SIZE as u32;
+                Icon::from_rgba(lumora_core::monitor::tray_icon::render(&text, color), n, n).ok()
+            }
+            None => logo(),
+        };
+        TRAY.with(|t| {
+            if let Some(t) = t.borrow().as_ref() {
+                let _ = t.icon.set_icon(icon);
+            }
+        });
+    }
+
+    pub fn notify(title: &str, body: &str) {
+        use tauri_winrt_notification::Toast;
+        let shown = Toast::new("app.lumora.native").title(title).text1(body).show();
+        if shown.is_err() {
+            let _ = Toast::new(Toast::POWERSHELL_APP_ID).title(title).text1(body).show();
+        }
+    }
+
+    /// (Re)registers the hotkeys. Returns any that couldn't be used.
+    pub fn register_hotkeys(open: &str, overlay: &str) -> Vec<String> {
+        use global_hotkey::hotkey::HotKey;
+        use global_hotkey::{GlobalHotKeyEvent, GlobalHotKeyManager, HotKeyState};
+        let mut failed = Vec::new();
+        HOTKEYS.with(|h| {
+            let mut h = h.borrow_mut();
+            if h.is_none() {
+                let Ok(m) = GlobalHotKeyManager::new() else { return };
+                GlobalHotKeyEvent::set_event_handler(Some(|e: GlobalHotKeyEvent| {
+                    if e.state != HotKeyState::Pressed {
+                        return;
+                    }
+                    let id = e.id;
+                    post(move |c| {
+                        let what = HOTKEYS.with(|h| h.borrow().as_ref().and_then(|(_, keys)| keys.iter().find(|(k, _)| k.id() == id).map(|(_, w)| *w)));
+                        match what {
+                            Some("open") => super::show_window(c),
+                            Some("overlay") => crate::system::toggle_overlay(c, None),
+                            _ => {}
+                        }
+                    });
+                }));
+                *h = Some((m, Vec::new()));
+            }
+            let Some((m, keys)) = h.as_mut() else { return };
+            for (k, _) in keys.drain(..) {
+                let _ = m.unregister(k);
+            }
+            for (text, what) in [(open, "open"), (overlay, "overlay")] {
+                let text = text.trim();
+                if text.is_empty() {
+                    continue;
+                }
+                match text.parse::<HotKey>() {
+                    Ok(k) if m.register(k).is_ok() => keys.push((k, what)),
+                    _ => failed.push(text.to_string()),
+                }
+            }
+        });
+        failed
+    }
+
+    const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+    const RUN_NAME: &str = "Lumora Native";
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(Some(0)).collect()
+    }
+
+    pub fn launch_at_login() -> bool {
+        use windows_sys::Win32::System::Registry::*;
+        let mut k = std::ptr::null_mut();
+        let p = wide(RUN_KEY);
+        // SAFETY: reading our own value.
+        unsafe {
+            if RegOpenKeyExW(HKEY_CURRENT_USER, p.as_ptr(), 0, KEY_QUERY_VALUE, &mut k) != 0 {
+                return false;
+            }
+            let n = wide(RUN_NAME);
+            let found = RegQueryValueExW(k, n.as_ptr(), std::ptr::null(), std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut()) == 0;
+            RegCloseKey(k);
+            found
+        }
+    }
+
+    pub fn set_launch_at_login(on: bool) -> Result<(), String> {
+        use windows_sys::Win32::System::Registry::*;
+        let mut k = std::ptr::null_mut();
+        let p = wide(RUN_KEY);
+        // SAFETY: our own value under the user's Run key.
+        unsafe {
+            if RegCreateKeyExW(HKEY_CURRENT_USER, p.as_ptr(), 0, std::ptr::null(), 0, KEY_SET_VALUE, std::ptr::null(), &mut k, std::ptr::null_mut()) != 0 {
+                return Err("Windows didn't allow it".into());
+            }
+            let n = wide(RUN_NAME);
+            let r = if on {
+                let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+                let v = wide(&format!("\"{}\" --minimized", exe.display()));
+                RegSetValueExW(k, n.as_ptr(), 0, REG_SZ, v.as_ptr().cast(), (v.len() * 2) as u32)
+            } else {
+                RegDeleteValueW(k, n.as_ptr())
+            };
+            RegCloseKey(k);
+            if r == 0 || (!on && r == 2) {
+                Ok(())
+            } else {
+                Err(format!("Windows didn't allow it (error {r})"))
+            }
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod imp {
+    pub fn build_tray() {}
+    pub fn sync_plans() {}
+    pub fn set_tray_text(_: bool, _: bool) {}
+    pub fn set_tray_icon(_: Option<(String, [u8; 3])>) {}
+    pub fn notify(title: &str, body: &str) {
+        eprintln!("[notification] {title}: {body}");
+    }
+    pub fn register_hotkeys(_: &str, _: &str) -> Vec<String> {
+        Vec::new()
+    }
+    pub fn launch_at_login() -> bool {
+        false
+    }
+    pub fn set_launch_at_login(_: bool) -> Result<(), String> {
+        Err("Starting with your computer is set up on Windows".into())
+    }
+}
+
+pub use imp::{launch_at_login, notify, register_hotkeys, set_launch_at_login};
+
+/// Starts the tray, hotkeys and the system monitor.
+pub fn start(ui: &AppWindow, core: Arc<Core>) {
+    imp::build_tray();
+    let s = core.settings();
+    let failed = register_hotkeys(&s.hotkeys.open, &s.hotkeys.overlay);
+    if !failed.is_empty() {
+        eprintln!("hotkeys in use elsewhere: {failed:?}");
+    }
+    crate::system::start_monitor(ui, core);
+    post(|c| sync_tray(c));
+}
+
+pub fn sync_tray(c: &mut Ctl) {
+    imp::set_tray_text(c.lt.snap.enabled, crate::system::overlay_shown());
+    imp::sync_plans();
+}
+
+pub fn set_tray_icon(shown: Option<(String, [u8; 3])>) {
+    imp::set_tray_icon(shown);
+}

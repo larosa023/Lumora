@@ -1,0 +1,476 @@
+// The title bar and the sidebar.
+
+import { Theme } from "theme.slint";
+import { App, NavRow, ProfileRow } from "state.slint";
+import { Icon, Badge, Btn, Switch, Field } from "widgets.slint";
+
+component WinButton inherits Rectangle {
+    in property <string> kind;
+    callback clicked;
+    width: 46px;
+    background: ta.has-hover ? (root.kind == "close" ? #e81123 : Theme.hover) : transparent;
+    Path {
+        width: 12px;
+        height: 12px;
+        viewbox-width: 12;
+        viewbox-height: 12;
+        stroke: ta.has-hover && root.kind == "close" ? white : Theme.muted;
+        stroke-width: 1.2px;
+        commands: root.kind == "min" ? "M2 6h8" : root.kind == "max" ? (App.maximized ? "M3.5 4.5h5v5h-5z M5 3h4.5v4.5" : "M2.5 2.5h7v7h-7z") : "M3 3l6 6M9 3l-6 6";
+    }
+    ta := TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component TitleBar inherits Rectangle {
+    in-out property <bool> profile-open;
+    height: 48px;
+    background: Theme.surface;
+    Rectangle {
+        y: parent.height - 1px;
+        height: 1px;
+        background: Theme.line-soft;
+    }
+    // Drag anywhere that isn't a control.
+    TouchArea {
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                App.drag-window();
+            }
+        }
+        double-clicked => { App.toggle-maximize(); }
+    }
+    HorizontalLayout {
+        padding-left: 16px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            Image {
+                source: @image-url("logo.png");
+                width: 22px;
+                height: 22px;
+                y: (parent.height - self.height) / 2;
+            }
+            Text {
+                text: "Lumora";
+                color: Theme.text;
+                font-family: Theme.font;
+                font-size: 14px;
+                font-weight: 650;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                height: 18px;
+                y: (parent.height - self.height) / 2;
+                width: nt.preferred-width + 12px;
+                border-radius: 5px;
+                background: Theme.accent.with-alpha(0.16);
+                nt := Text {
+                    text: "Native";
+                    color: Theme.accent;
+                    font-family: Theme.font;
+                    font-size: 10.5px;
+                    font-weight: 600;
+                }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+
+        if App.update-ready: Rectangle {
+            height: 30px;
+            y: (parent.height - self.height) / 2;
+            width: ul.preferred-width + 24px;
+            border-radius: 9px;
+            background: Theme.ok.with-alpha(0.14);
+            border-width: 1px;
+            border-color: Theme.ok.with-alpha(0.4);
+            ul := HorizontalLayout {
+                alignment: center;
+                spacing: 6px;
+                Icon { name: "download"; tint: Theme.ok; width: 15px; height: 15px; y: (parent.height - self.height) / 2; }
+                Text { text: "Update ready"; color: Theme.ok; font-family: Theme.font; font-size: 12.5px; font-weight: 600; vertical-alignment: center; }
+            }
+            TouchArea { mouse-cursor: pointer; clicked => { App.open-update(); } }
+        }
+
+        // Profile
+        profile := Rectangle {
+            height: 32px;
+            y: (parent.height - self.height) / 2;
+            width: min(260px, pl.preferred-width + 22px);
+            border-radius: 9px;
+            background: pta.has-hover || root.profile-open ? Theme.hover : Theme.raised;
+            border-width: 1px;
+            border-color: Theme.line;
+            pl := HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 10px;
+                spacing: 8px;
+                Text { text: "Profile"; color: Theme.muted; font-family: Theme.font; font-size: 13px; vertical-alignment: center; }
+                Text {
+                    text: App.profile-name;
+                    color: Theme.text;
+                    font-family: Theme.font;
+                    font-size: 13px;
+                    font-weight: 560;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                Path {
+                    width: 14px;
+                    height: 14px;
+                    y: (parent.height - self.height) / 2;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    stroke: Theme.muted;
+                    stroke-width: 1.8px;
+                    commands: "M7 10l5 5 5-5";
+                }
+            }
+            pta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.profile-open = !root.profile-open; }
+            }
+        }
+
+        // Lights on/off
+        Rectangle {
+            height: 32px;
+            y: (parent.height - self.height) / 2;
+            width: pw.preferred-width + 24px;
+            border-radius: 9px;
+            background: App.lights-on ? Theme.accent.with-alpha(0.18) : Theme.raised;
+            border-width: 1px;
+            border-color: App.lights-on ? Theme.accent.with-alpha(0.45) : Theme.line;
+            pw := HorizontalLayout {
+                alignment: center;
+                spacing: 8px;
+                Path {
+                    width: 16px;
+                    height: 16px;
+                    y: (parent.height - self.height) / 2;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    stroke: App.lights-on ? Theme.accent : Theme.muted;
+                    stroke-width: 2px;
+                    commands: "M12 3v8M6.3 6.3a8 8 0 1 0 11.4 0";
+                }
+                Text {
+                    text: App.lights-on ? "Lights on" : "Lights off";
+                    color: App.lights-on ? Theme.text : Theme.muted;
+                    font-family: Theme.font;
+                    font-size: 13px;
+                    font-weight: 560;
+                    vertical-alignment: center;
+                }
+            }
+            TouchArea { mouse-cursor: pointer; clicked => { App.toggle-power(); } }
+        }
+
+        // Settings
+        Rectangle {
+            width: 32px;
+            height: 32px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 9px;
+            background: sta.has-hover ? Theme.hover : transparent;
+            Path {
+                width: 18px;
+                height: 18px;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                stroke: sta.has-hover ? Theme.text : Theme.muted;
+                stroke-width: 1.8px;
+                commands: "M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z";
+            }
+            sta := TouchArea { mouse-cursor: pointer; clicked => { App.open-settings(); } }
+        }
+
+        HorizontalLayout {
+            WinButton { kind: "min"; clicked => { App.minimize(); } }
+            WinButton { kind: "max"; clicked => { App.toggle-maximize(); } }
+            WinButton { kind: "close"; clicked => { App.close-window(); } }
+        }
+    }
+}
+
+// The profile menu that drops from the title bar.
+export component ProfileMenu inherits Rectangle {
+    callback close;
+    property <string> new-name;
+    width: 280px;
+    height: col.preferred-height;
+    border-radius: 12px;
+    background: Theme.raised;
+    border-width: 1px;
+    border-color: Theme.line;
+    drop-shadow-blur: 30px;
+    drop-shadow-color: #00000080;
+    drop-shadow-offset-y: 12px;
+    TouchArea { }
+    col := VerticalLayout {
+        padding: 6px;
+        spacing: 2px;
+        for p in App.profiles: Rectangle {
+            height: 36px;
+            border-radius: 8px;
+            background: ita.has-hover ? Theme.hover : transparent;
+            ita := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    App.load-profile(p.name);
+                    root.close();
+                }
+            }
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 4px;
+                spacing: 10px;
+                Image {
+                    source: p.swatch;
+                    width: 18px;
+                    height: 18px;
+                    y: (parent.height - self.height) / 2;
+                }
+                Text {
+                    text: p.name;
+                    color: Theme.text;
+                    font-family: Theme.font;
+                    font-size: 13px;
+                    font-weight: p.active ? 600 : 400;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                if p.active: Icon { name: "check"; tint: Theme.accent; width: 16px; height: 16px; y: (parent.height - self.height) / 2; }
+                Rectangle {
+                    width: 28px;
+                    height: 28px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 7px;
+                    background: dta.has-hover ? Theme.danger.with-alpha(0.15) : transparent;
+                    Icon { name: "trash"; tint: dta.has-hover ? Theme.danger : Theme.faint; width: 15px; height: 15px; }
+                    dta := TouchArea { mouse-cursor: pointer; clicked => { App.delete-profile(p.name); } }
+                }
+            }
+        }
+        if App.profiles.length > 0: Rectangle { height: 1px; background: Theme.line-soft; }
+        if App.active-profile != "" && App.profile-modified: Rectangle {
+            height: 36px;
+            border-radius: 8px;
+            background: uta.has-hover ? Theme.hover : transparent;
+            HorizontalLayout {
+                padding-left: 8px;
+                spacing: 10px;
+                Icon { name: "save"; width: 16px; height: 16px; y: (parent.height - self.height) / 2; }
+                Text { text: "Update " + App.active-profile; color: Theme.text; font-family: Theme.font; font-size: 13px; vertical-alignment: center; }
+            }
+            uta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    App.save-profile(App.active-profile);
+                    root.close();
+                }
+            }
+        }
+        HorizontalLayout {
+            padding: 4px;
+            spacing: 6px;
+            name := Field {
+                horizontal-stretch: 1;
+                placeholder: "Save current lighting as…";
+                text <=> root.new-name;
+                accepted(t) => {
+                    if (t != "") {
+                        App.save-profile(t);
+                        root.new-name = "";
+                        root.close();
+                    }
+                }
+            }
+            Btn {
+                text: "Save";
+                primary: true;
+                clicked => {
+                    if (root.new-name != "") {
+                        App.save-profile(root.new-name);
+                        root.new-name = "";
+                        root.close();
+                    }
+                }
+            }
+        }
+    }
+}
+
+component NavItem inherits Rectangle {
+    in property <NavRow> item;
+    height: 38px;
+    border-radius: 9px;
+    property <bool> current: App.selected == root.item.id;
+    background: root.current ? Theme.raised : ta.has-hover ? Theme.hover : transparent;
+    border-width: root.current ? 1px : 0;
+    border-color: Theme.line;
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { App.select(root.item.id); }
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        Icon {
+            name: root.item.icon;
+            width: 18px;
+            height: 18px;
+            y: (parent.height - self.height) / 2;
+            tint: root.current || ta.has-hover ? Theme.text : Theme.muted;
+        }
+        Text {
+            text: root.item.name;
+            color: root.item.unsupported ? Theme.faint : root.current || ta.has-hover ? Theme.text : Theme.muted;
+            font-family: Theme.font;
+            font-size: 13px;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        if root.item.badge != "": Badge {
+            text: root.item.badge;
+            muted: root.item.badge-muted;
+            y: (parent.height - self.height) / 2;
+        }
+        if root.item.has-glow: Rectangle {
+            width: 8px;
+            height: 8px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 4px;
+            background: root.item.glow;
+            drop-shadow-blur: 8px;
+            drop-shadow-color: root.item.glow;
+        }
+    }
+}
+
+export component Sidebar inherits Rectangle {
+    width: 240px;
+    background: Theme.surface;
+    Rectangle {
+        x: parent.width - 1px;
+        width: 1px;
+        background: Theme.line-soft;
+    }
+    VerticalLayout {
+        padding-top: 12px;
+        padding-bottom: 12px;
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 2px;
+        // All devices
+        Rectangle {
+            height: 38px;
+            border-radius: 9px;
+            property <bool> current: App.selected == "";
+            background: self.current ? Theme.raised : ata.has-hover ? Theme.hover : transparent;
+            border-width: self.current ? 1px : 0;
+            border-color: Theme.line;
+            ata := TouchArea { mouse-cursor: pointer; clicked => { App.select(""); } }
+            HorizontalLayout {
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 10px;
+                Icon { name: "all"; width: 18px; height: 18px; y: (parent.height - self.height) / 2; tint: App.selected == "" ? Theme.text : Theme.muted; }
+                Text { text: "All devices"; color: App.selected == "" ? Theme.text : Theme.muted; font-family: Theme.font; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; }
+                Text { text: App.device-count; color: Theme.faint; font-family: Theme.font; font-size: 12px; vertical-alignment: center; }
+            }
+        }
+        Flickable {
+            vertical-stretch: 1;
+            content-height: list.preferred-height;
+            list := VerticalLayout {
+                spacing: 2px;
+                for row in App.nav: VerticalLayout {
+                    if row.kind == "group": Rectangle {
+                        height: 34px;
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            padding-top: 14px;
+                            Text {
+                                text: row.name;
+                                color: Theme.faint;
+                                font-family: Theme.font;
+                                font-size: 11.5px;
+                                font-weight: 560;
+                                horizontal-stretch: 1;
+                            }
+                            if row.foldable: Path {
+                                width: 13px;
+                                height: 13px;
+                                viewbox-width: 24;
+                                viewbox-height: 24;
+                                stroke: Theme.faint;
+                                stroke-width: 1.8px;
+                                commands: row.folded ? "M10 7l5 5-5 5" : "M7 10l5 5 5-5";
+                            }
+                        }
+                        if row.foldable: TouchArea { mouse-cursor: pointer; clicked => { App.toggle-group(row.id); } }
+                    }
+                    if row.kind == "item": NavItem { item: row; }
+                    if row.kind == "overlay": Rectangle {
+                        height: 38px;
+                        border-radius: 9px;
+                        background: ota.has-hover ? Theme.hover : transparent;
+                        ota := TouchArea { mouse-cursor: pointer; clicked => { App.overlay-switch(!row.checked); } }
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 10px;
+                            Icon { name: "overlay"; width: 18px; height: 18px; y: (parent.height - self.height) / 2; tint: Theme.muted; }
+                            Text { text: row.name; color: Theme.muted; font-family: Theme.font; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; }
+                            Switch { small: true; checked: row.checked; y: (parent.height - self.height) / 2; toggled(on) => { App.overlay-switch(on); } }
+                        }
+                    }
+                }
+            }
+        }
+        // Connection status
+        Rectangle {
+            height: ct.preferred-height + 20px;
+            border-radius: 10px;
+            background: Theme.bg;
+            border-width: 1px;
+            border-color: Theme.line-soft;
+            HorizontalLayout {
+                padding: 10px;
+                spacing: 10px;
+                Rectangle {
+                    width: 8px;
+                    height: 8px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 4px;
+                    background: App.conn-status == "connected" ? Theme.ok : App.conn-status == "connecting" ? Theme.warn : Theme.faint;
+                    drop-shadow-blur: App.conn-status == "connected" ? 10px : 0;
+                    drop-shadow-color: Theme.ok;
+                }
+                ct := VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    Text { text: App.conn-title; color: Theme.text; font-family: Theme.font; font-size: 12.5px; font-weight: 560; overflow: elide; }
+                    Text { text: App.conn-detail; color: Theme.muted; font-family: Theme.font; font-size: 11.5px; overflow: elide; }
+                }
+                if App.conn-action != "": Rectangle {
+                    width: at.preferred-width + 12px;
+                    height: 24px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 6px;
+                    background: ata2.has-hover ? Theme.hover : transparent;
+                    at := Text { text: App.conn-action; color: Theme.accent; font-family: Theme.font; font-size: 12.5px; font-weight: 560; }
+                    ata2 := TouchArea { mouse-cursor: pointer; clicked => { App.conn-action-clicked(); } }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,423 @@
+// Lumora's controls, drawn to match the original app.
+
+import { Theme } from "theme.slint";
+import { Icons } from "icons.slint";
+
+export component Icon inherits Image {
+    in property <string> name;
+    in property <color> tint: Theme.text;
+    source: Icons.get(root.name);
+    colorize: root.tint;
+    width: 18px;
+    height: 18px;
+    image-fit: contain;
+}
+
+export component Label inherits Text {
+    color: Theme.text;
+    font-family: Theme.font;
+    font-size: 13px;
+    vertical-alignment: center;
+}
+
+export component Hint inherits Text {
+    color: Theme.muted;
+    font-family: Theme.font;
+    font-size: 12px;
+    wrap: word-wrap;
+}
+
+// A plain button: "primary" fills with the accent.
+export component Btn inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> primary;
+    in property <bool> danger;
+    in property <bool> small;
+    in property <bool> enabled: true;
+    // On the always-dark stage, the plain look is light-on-dark in every theme.
+    in property <bool> on-stage;
+    callback clicked;
+    height: root.small ? 26px : 32px;
+    border-radius: root.small ? 7px : 9px;
+    min-width: lay.preferred-width;
+    property <color> base-bg: root.primary ? Theme.accent : root.on-stage ? #ffffff0d : Theme.surface;
+    background: !root.enabled ? root.base-bg.with-alpha(0.45) : ta.pressed ? root.base-bg.darker(0.15) : ta.has-hover ? (root.primary ? Theme.accent.brighter(0.1) : root.on-stage ? #ffffff1a : Theme.hover) : root.base-bg;
+    border-width: root.primary ? 0 : 1px;
+    border-color: root.on-stage ? #ffffff1a : Theme.line;
+    opacity: root.enabled ? 1 : 0.6;
+    lay := HorizontalLayout {
+        padding-left: root.small ? 10px : 14px;
+        padding-right: root.small ? 10px : 14px;
+        spacing: 6px;
+        alignment: center;
+        if root.icon != "": Icon {
+            name: root.icon;
+            width: 15px;
+            height: 15px;
+            y: (parent.height - self.height) / 2;
+            tint: root.primary ? Theme.on-accent : root.on-stage ? Theme.stage-text : Theme.text;
+        }
+        Text {
+            text: root.text;
+            font-family: Theme.font;
+            font-size: root.small ? 12px : 13px;
+            font-weight: 600;
+            vertical-alignment: center;
+            color: root.primary ? Theme.on-accent : root.danger ? Theme.danger : root.on-stage ? Theme.stage-text : Theme.text;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A round-cornered pill used in the stage header ("Following all devices").
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> accent;
+    in property <bool> clickable: true;
+    callback clicked;
+    height: 28px;
+    border-radius: 8px;
+    min-width: lay.preferred-width;
+    background: root.accent ? Theme.accent.with-alpha(0.18) : ta.has-hover && root.clickable ? #ffffff14 : #ffffff0a;
+    border-width: 1px;
+    border-color: root.accent ? Theme.accent.with-alpha(0.5) : #ffffff1a;
+    lay := HorizontalLayout {
+        padding-left: 11px;
+        padding-right: 11px;
+        spacing: 6px;
+        alignment: center;
+        if root.icon != "": Icon {
+            name: root.icon;
+            width: 15px;
+            height: 15px;
+            y: (parent.height - self.height) / 2;
+            tint: Theme.stage-text;
+        }
+        Text {
+            text: root.text;
+            font-family: Theme.font;
+            font-size: 12.5px;
+            font-weight: 500;
+            vertical-alignment: center;
+            color: Theme.stage-text;
+        }
+        @children
+    }
+    ta := TouchArea {
+        enabled: root.clickable;
+        mouse-cursor: root.clickable ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component IconBtn inherits Rectangle {
+    in property <string> icon;
+    in property <color> tint: Theme.muted;
+    in property <length> size: 32px;
+    in property <string> tooltip;
+    callback clicked;
+    width: root.size;
+    height: root.size;
+    border-radius: 8px;
+    background: ta.has-hover ? Theme.hover : transparent;
+    Icon {
+        name: root.icon;
+        tint: ta.has-hover ? Theme.text : root.tint;
+        width: root.size * 0.56;
+        height: root.size * 0.56;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component Switch inherits Rectangle {
+    in-out property <bool> checked;
+    in property <bool> small;
+    in property <bool> enabled: true;
+    callback toggled(bool);
+    width: root.small ? 30px : 38px;
+    height: root.small ? 17px : 22px;
+    border-radius: self.height / 2;
+    background: root.checked ? Theme.accent : #ffffff26;
+    opacity: root.enabled ? 1 : 0.5;
+    animate background { duration: 150ms; }
+    knob := Rectangle {
+        width: root.height - 6px;
+        height: root.height - 6px;
+        border-radius: self.height / 2;
+        background: white;
+        x: root.checked ? root.width - self.width - 3px : 3px;
+        y: 3px;
+        animate x { duration: 150ms; easing: ease-out; }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+// A slider with an accent fill and a round white thumb. Reports while
+// dragging (`moved`) and once on release (`released`).
+export component Slider inherits Rectangle {
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in-out property <float> value;
+    in property <bool> enabled: true;
+    callback moved(float);
+    callback released(float);
+    height: 22px;
+    property <float> frac: (root.value - root.minimum) / max(1, root.maximum - root.minimum);
+    track := Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 6px;
+        border-radius: 3px;
+        background: #ffffff1f;
+        Rectangle {
+            x: 0;
+            width: max(0, min(1, root.frac)) * parent.width;
+            border-radius: 3px;
+            background: root.enabled ? Theme.accent : Theme.muted;
+        }
+    }
+    thumb := Rectangle {
+        width: 18px;
+        height: 18px;
+        border-radius: 9px;
+        background: white;
+        x: max(0, min(1, root.frac)) * (root.width - self.width);
+        y: (root.height - self.height) / 2;
+        drop-shadow-blur: 4px;
+        drop-shadow-color: #00000066;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        function set-from(px: length) {
+            root.value = round(root.minimum + max(0, min(1, (px - thumb.width / 2) / (root.width - thumb.width))) * (root.maximum - root.minimum));
+            root.moved(root.value);
+        }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                self.set-from(self.mouse-x);
+            }
+            if (e.kind == PointerEventKind.up && e.button == PointerEventButton.left) {
+                root.released(root.value);
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                self.set-from(self.mouse-x);
+            }
+        }
+    }
+}
+
+export struct SegItem {
+    value: string,
+    label: string,
+    icon: string,
+}
+
+// A row of mutually exclusive buttons.
+export component Segmented inherits Rectangle {
+    in property <[SegItem]> items;
+    in property <string> selected;
+    in property <bool> compact;
+    in property <bool> on-stage;
+    callback picked(string);
+    height: root.compact ? 30px : 36px;
+    border-radius: 10px;
+    background: root.on-stage ? #00000040 : Theme.bg;
+    border-width: 1px;
+    border-color: root.on-stage ? #ffffff14 : Theme.line;
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 2px;
+        for it in root.items: Rectangle {
+            horizontal-stretch: 1;
+            min-width: lbl.preferred-width + (it.icon != "" ? 18px : 0) + 16px;
+            border-radius: 7px;
+            background: it.value == root.selected ? (root.on-stage ? #ffffff1f : Theme.raised) : ta.has-hover ? (root.on-stage ? #ffffff0d : Theme.hover) : transparent;
+            border-width: it.value == root.selected ? 1px : 0;
+            border-color: root.on-stage ? #ffffff1a : Theme.line;
+            HorizontalLayout {
+                alignment: center;
+                spacing: 6px;
+                if it.icon != "": Icon {
+                    name: it.icon;
+                    width: 15px;
+                    height: 15px;
+                    y: (parent.height - self.height) / 2;
+                    tint: it.value == root.selected ? (root.on-stage ? Theme.stage-text : Theme.text) : (root.on-stage ? Theme.stage-muted : Theme.muted);
+                }
+                lbl := Text {
+                    text: it.label;
+                    font-family: Theme.font;
+                    font-size: 12.5px;
+                    font-weight: it.value == root.selected ? 600 : 500;
+                    vertical-alignment: center;
+                    color: it.value == root.selected ? (root.on-stage ? Theme.stage-text : Theme.text) : (root.on-stage ? Theme.stage-muted : Theme.muted);
+                }
+            }
+            ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.picked(it.value); }
+            }
+        }
+    }
+}
+
+// A card on the dark stage (the cooler and System pages).
+export component Card inherits Rectangle {
+    in property <string> title;
+    in property <string> note;
+    background: Theme.card;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: Theme.card-line;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+        if root.title != "" || root.note != "": HorizontalLayout {
+            spacing: 8px;
+            Text {
+                text: root.title;
+                color: Theme.stage-text;
+                font-family: Theme.font;
+                font-size: 14px;
+                font-weight: 600;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.note;
+                color: Theme.stage-muted;
+                font-family: Theme.font;
+                font-size: 12px;
+                horizontal-alignment: right;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        @children
+    }
+}
+
+// A small rounded badge ("Custom", "CAM", "27.2°").
+export component Badge inherits Rectangle {
+    in property <string> text;
+    in property <bool> muted;
+    in property <color> tint: Theme.accent;
+    height: 18px;
+    border-radius: 5px;
+    min-width: t.preferred-width + 12px;
+    background: root.muted ? #ffffff0d : root.tint.with-alpha(0.16);
+    t := Text {
+        text: root.text;
+        font-family: Theme.font;
+        font-size: 11px;
+        font-weight: 600;
+        color: root.muted ? Theme.muted : root.tint;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+    }
+}
+
+// A text box in Lumora's style.
+export component Field inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> read-only;
+    in property <bool> on-stage;
+    callback edited(string);
+    callback accepted(string);
+    callback key-pressed(KeyEvent) -> EventResult;
+    forward-focus: input;
+    height: 32px;
+    border-radius: 9px;
+    background: root.on-stage ? #0000004d : Theme.bg;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent.with-alpha(0.6) : root.on-stage ? #ffffff14 : Theme.line;
+    clip: true;
+    HorizontalLayout {
+        padding-left: 11px;
+        padding-right: 11px;
+        Rectangle {
+            input := TextInput {
+                width: 100%;
+                text <=> root.text;
+                read-only: root.read-only;
+                single-line: true;
+                font-family: Theme.font;
+                font-size: 13px;
+                color: root.on-stage ? Theme.stage-text : Theme.text;
+                selection-background-color: Theme.accent.with-alpha(0.4);
+                vertical-alignment: center;
+                edited => { root.edited(self.text); }
+                accepted => { root.accepted(self.text); }
+                key-pressed(e) => { return root.key-pressed(e); }
+            }
+            if input.text == "" && !input.has-focus: Text {
+                x: 0;
+                text: root.placeholder;
+                color: Theme.faint;
+                font-family: Theme.font;
+                font-size: 13px;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+// A thin progress/usage bar.
+export component Bar inherits Rectangle {
+    in property <float> frac;
+    in property <color> fill: Theme.accent;
+    height: 8px;
+    border-radius: 4px;
+    background: #ffffff12;
+    clip: true;
+    Rectangle {
+        x: 0;
+        width: max(0, min(1, root.frac)) * parent.width;
+        border-radius: 4px;
+        background: root.fill;
+        animate width { duration: 400ms; easing: ease-out; }
+    }
+}
+
+// The always-on-top message at the bottom of the window.
+export component Toast inherits Rectangle {
+    in property <string> text;
+    visible: root.text != "";
+    height: 38px;
+    width: min(t.preferred-width + 32px, 640px);
+    border-radius: 10px;
+    background: #1d1b29f2;
+    border-width: 1px;
+    border-color: #ffffff1a;
+    drop-shadow-blur: 18px;
+    drop-shadow-color: #00000080;
+    t := Text {
+        text: root.text;
+        color: #ecebf5;
+        font-family: Theme.font;
+        font-size: 13px;
+        font-weight: 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}

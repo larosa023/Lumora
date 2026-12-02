@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/lumora-core", "crates/lumora-sensors", "crates/lumora-usbxpress", "src-tauri"]
+members = ["crates/lumora-core", "crates/lumora-sensors", "crates/lumora-usbxpress", "src-tauri", "native"]
 
 [workspace.package]
 version = "0.9.5"
