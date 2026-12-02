@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   test:
@@ -47,6 +48,9 @@ jobs:
         run: cargo build -p lumora-native && cargo test -p lumora-native
 
   real-openrgb:
+    # OpenRGB won't start on GitHub's machines, so this only runs when asked
+    # (it was failing every push and sending a "Run failed" email).
+    if: github.event_name == 'workflow_dispatch'
     continue-on-error: true
     # Talks to a real OpenRGB server (no hardware, so zero devices) to catch
     # protocol changes in new OpenRGB releases.
