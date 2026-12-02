@@ -85,7 +85,8 @@ jobs:
             for ($i = 1; $i -le 10; $i++) { [W]::SetCursorPos($x + $dx * $i / 10, $y + $dy * $i / 10); Start-Sleep -Milliseconds 40 }
             [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 600
           }
-          $p = Start-Process target/release/lumora-native.exe -PassThru
+          $env:LUMORA_NATIVE_DEBUG = '1'
+          $p = Start-Process target/release/lumora-native.exe -PassThru -RedirectStandardError shots/drag-err.txt
           Start-Sleep 12
           $p.Refresh(); $h = $p.MainWindowHandle
           [W]::SetForegroundWindow($h) | Out-Null

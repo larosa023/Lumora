@@ -188,6 +188,9 @@ pub fn resize_start(c: &mut Ctl, dir: &str, x: f32, y: f32) {
     let w = ui.window();
     let (p, s) = (w.position(), w.size());
     let start = screen_point(c, x, y);
+    if std::env::var_os("LUMORA_NATIVE_DEBUG").is_some() {
+        eprintln!("resize start {dir} at {start:?}, window {:?} {:?}", (p.x, p.y), (s.width, s.height));
+    }
     SIZING.with(|z| *z.borrow_mut() = Some(Sizing { dir: dir.into(), start, pos: (p.x, p.y), size: (s.width, s.height) }));
 }
 
@@ -217,6 +220,9 @@ pub fn resize_move(c: &mut Ctl, x: f32, y: f32) {
         w.set_position(slint::PhysicalPosition::new(l, t));
     }
     w.set_size(slint::PhysicalSize::new((r - l) as u32, (b - t) as u32));
+    if std::env::var_os("LUMORA_NATIVE_DEBUG").is_some() {
+        eprintln!("resize move to {now:?}: asked {l},{t} {}x{}, now {:?} {:?}", r - l, b - t, w.position(), w.size());
+    }
     // The previews follow once the size settles.
     c.lt.drop_views();
 }
