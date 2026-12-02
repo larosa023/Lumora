@@ -78,7 +78,7 @@ jobs:
             [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);
             [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
           }
-"@
+          "@
           function Drag($x, $y, $dx, $dy) {
             [W]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 300
             [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 200
