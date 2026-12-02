@@ -5,12 +5,26 @@ name: Native check
 # Windows).
 on:
   workflow_dispatch:
+    inputs:
+      cleanup:
+        description: Only remove the screenshots pre-release
+        type: boolean
+        default: false
 
 permissions:
   contents: write
 
 jobs:
+  cleanup:
+    if: inputs.cleanup
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release delete native-check --yes --cleanup-tag --repo ${{ github.repository }} || true
+
   windows:
+    if: ${{ !inputs.cleanup }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
