@@ -20,6 +20,7 @@ mod render;
 mod report;
 mod settings;
 mod system;
+mod tray;
 mod updater;
 
 use std::sync::Arc;
@@ -224,6 +225,7 @@ fn main() {
                 "full-access" => dialogs::open_full_access(c),
                 "profiles" => {}
                 "overlay" => system::toggle_overlay(c, Some(true)),
+                "tray" => tray::toggle(c, (1100, 760, 24, 24)),
                 w if w.starts_with("cooler") => {
                     let n: usize = w.rsplit(':').next().and_then(|n| n.parse().ok()).unwrap_or(1);
                     if let Some(r) = cooling::nav_rows(c).get(n) {
@@ -257,10 +259,16 @@ fn wire(ui: &AppWindow) {
     a.on_drag_window(|| with(platform::drag));
     a.on_resize_window(|dir| with(|c| platform::resize(c, &dir)));
     a.on_stage_bg_size(|w, h| {
-        // Sizes arrive while the window lays itself out: draw just after.
-        post(move |c| {
-            if c.stage_bg.0 != (w, h) {
-                c.stage_bg.0 = (w, h);
+        // Sizes arrive while the window lays itself out (many of them while
+        // it's being resized): draw once, just after, at the latest size.
+        thread_local!(static PENDING: std::cell::Cell<Option<(f32, f32)>> = const { std::cell::Cell::new(None) });
+        if PENDING.with(|p| p.replace(Some((w, h)))).is_some() {
+            return;
+        }
+        post(|c| {
+            let Some(size) = PENDING.with(|p| p.take()) else { return };
+            if c.stage_bg.0 != size {
+                c.stage_bg.0 = size;
                 c.render_stage_bg(true);
             }
         });

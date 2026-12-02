@@ -234,8 +234,10 @@ pub fn resize_move(c: &mut Ctl, x: f32, y: f32) {
     if std::env::var_os("LUMORA_NATIVE_DEBUG").is_some() {
         eprintln!("resize move to {now:?}: asked {l},{t} {}x{}, now {:?} {:?}", r - l, b - t, w.position(), w.size());
     }
-    // The previews follow once the size settles.
-    c.lt.drop_views();
+    // The previews are rebuilt for the new size once it settles, not on
+    // every step of the drag.
+    thread_local!(static SETTLE: slint::Timer = slint::Timer::default());
+    SETTLE.with(|t| t.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(150), || post(|c| c.lt.drop_views())));
 }
 
 /// Hands a press on the title bar to the system, which then moves the
@@ -310,6 +312,29 @@ pub fn on_a_screen(x: i32, y: i32) -> bool {
     }
     #[allow(unreachable_code)]
     true
+}
+
+/// The usable part (without the taskbar) of the screen holding a point:
+/// left, top, right, bottom.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn work_area(x: i32, y: i32) -> Option<(i32, i32, i32, i32)> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::POINT;
+        use windows_sys::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+        // SAFETY: plain queries with a properly sized struct.
+        unsafe {
+            let m = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
+            let mut info: MONITORINFO = std::mem::zeroed();
+            info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+            if GetMonitorInfoW(m, &mut info) != 0 {
+                let r = info.rcWork;
+                return Some((r.left, r.top, r.right, r.bottom));
+            }
+        }
+    }
+    let _ = (x, y);
+    None
 }
 
 fn save_geometry(ui: &AppWindow) {
@@ -410,8 +435,15 @@ mod imp {
             });
         }));
         TrayIconEvent::set_event_handler(Some(|e: TrayIconEvent| match e {
-            TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } => {
-                post(super::show_window);
+            TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect, .. } => {
+                let icon = (rect.position.x as i32, rect.position.y as i32, rect.size.width, rect.size.height);
+                post(move |c| crate::tray::toggle(c, icon));
+            }
+            TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => {
+                post(|c| {
+                    crate::tray::close(c);
+                    super::show_window(c);
+                });
             }
             TrayIconEvent::Click { button: MouseButton::Right, button_state: MouseButtonState::Down, .. } => {
                 post(|_| sync_plans());

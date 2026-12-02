@@ -688,39 +688,72 @@ mod bench {
 /// the ambient color (the same as the original's CSS). Opaque, so showing
 /// it is a plain copy.
 pub fn stage_background(w: u32, h: u32, radius: f32, stage: [u8; 3], amb: [u8; 3], bg: [u8; 3]) -> slint::Image {
-    use tiny_skia::{GradientStop, Point, RadialGradient, SpreadMode};
     let (w, h) = (w.clamp(1, 8192), h.clamp(1, 8192));
-    let Some(mut pm) = Pixmap::new(w, h) else { return slint::Image::default() };
-    pm.fill(Color::from_rgba8(bg[0], bg[1], bg[2], 255));
     let (fw, fh) = (w as f32, h as f32);
-    if let Some(shape) = round_rect(0.0, 0.0, fw, fh, radius) {
-        pm.fill_path(&shape, &paint([stage[0], stage[1], stage[2], 255]), FillRule::Winding, Transform::identity(), None);
-        let glow = |a: f32| Color::from_rgba8(amb[0], amb[1], amb[2], (a * 255.0) as u8);
-        let clear = Color::from_rgba8(amb[0], amb[1], amb[2], 0);
-        // A wide glow rising from below the middle, and a faint one overall.
-        let (gw, gh) = (fw * 1.4, fh * 1.1);
-        let (cx, cy) = (fw / 2.0, fh * 0.45 + gh / 2.0);
-        let r1 = ((gw / 2.0).powi(2) + (gh / 2.0).powi(2)).sqrt();
-        let r2 = ((fw / 2.0).powi(2) + (fh / 2.0).powi(2)).sqrt();
-        for (c, r, a, end) in [((cx, cy), r1, 0.20, 0.60), ((fw / 2.0, fh / 2.0), r2, 0.07, 0.70)] {
-            if let Some(shader) = RadialGradient::new(
-                Point::from_xy(c.0, c.1),
-                Point::from_xy(c.0, c.1),
-                r,
-                vec![GradientStop::new(0.0, glow(a)), GradientStop::new(end, clear), GradientStop::new(1.0, clear)],
-                SpreadMode::Pad,
-                Transform::identity(),
-            ) {
-                let mut p = Paint::default();
-                p.shader = shader;
-                p.anti_alias = true;
-                pm.fill_path(&shape, &p, FillRule::Winding, Transform::identity(), None);
+    // The glows are soft, so they're worked out on a coarse grid and
+    // smoothed up to full size: a few milliseconds instead of a fifth of a
+    // second, which kept resizing the window from keeping up.
+    const STEP: u32 = 8;
+    let (gw, gh) = (w / STEP + 2, h / STEP + 2);
+    let (bw, bh) = (fw * 1.4, fh * 1.1);
+    let c1 = (fw / 2.0, fh * 0.45 + bh / 2.0);
+    let r1 = ((bw / 2.0).powi(2) + (bh / 2.0).powi(2)).sqrt();
+    let c2 = (fw / 2.0, fh / 2.0);
+    let r2 = ((fw / 2.0).powi(2) + (fh / 2.0).powi(2)).sqrt();
+    let glow = |x: f32, y: f32, c: (f32, f32), r: f32, a: f32, end: f32| {
+        let t = ((x - c.0).powi(2) + (y - c.1).powi(2)).sqrt() / r;
+        if t < end { a * (1.0 - t / end) } else { 0.0 }
+    };
+    let mut grid = vec![[0f32; 3]; (gw * gh) as usize];
+    for gy in 0..gh {
+        for gx in 0..gw {
+            let (x, y) = ((gx * STEP) as f32 + 0.5, (gy * STEP) as f32 + 0.5);
+            let mut px = [stage[0] as f32, stage[1] as f32, stage[2] as f32];
+            for a in [glow(x, y, c1, r1, 0.20, 0.60), glow(x, y, c2, r2, 0.07, 0.70)] {
+                for k in 0..3 {
+                    px[k] += (amb[k] as f32 - px[k]) * a;
+                }
             }
+            grid[(gy * gw + gx) as usize] = px;
         }
     }
     let mut buf = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(w, h);
-    for (d, s) in buf.make_mut_slice().iter_mut().zip(pm.data().chunks_exact(4)) {
-        *d = slint::Rgb8Pixel { r: s[0], g: s[1], b: s[2] };
+    let out = buf.make_mut_slice();
+    let mut row = vec![[0f32; 3]; gw as usize];
+    for y in 0..h {
+        let (gy, fy) = ((y / STEP) as usize, (y % STEP) as f32 / STEP as f32);
+        for gx in 0..gw as usize {
+            let (a, b) = (grid[gy * gw as usize + gx], grid[(gy + 1) * gw as usize + gx]);
+            row[gx] = [a[0] + (b[0] - a[0]) * fy, a[1] + (b[1] - a[1]) * fy, a[2] + (b[2] - a[2]) * fy];
+        }
+        let line = &mut out[(y * w) as usize..((y + 1) * w) as usize];
+        for (x, d) in line.iter_mut().enumerate() {
+            let (gx, fx) = (x / STEP as usize, (x % STEP as usize) as f32 / STEP as f32);
+            let (a, b) = (row[gx], row[gx + 1]);
+            *d = slint::Rgb8Pixel {
+                r: (a[0] + (b[0] - a[0]) * fx + 0.5) as u8,
+                g: (a[1] + (b[1] - a[1]) * fx + 0.5) as u8,
+                b: (a[2] + (b[2] - a[2]) * fx + 0.5) as u8,
+            };
+        }
+    }
+    // Rounded corners: blend the edge pixels into the window color.
+    let r = radius.min(fw / 2.0).min(fh / 2.0).max(0.0);
+    let ri = r.ceil() as u32;
+    for cy in 0..ri.min(h) {
+        for cx in 0..ri.min(w) {
+            let (dx, dy) = (r - (cx as f32 + 0.5), r - (cy as f32 + 0.5));
+            let cover = (r - (dx * dx + dy * dy).sqrt() + 0.5).clamp(0.0, 1.0);
+            if cover >= 1.0 {
+                continue;
+            }
+            for (x, y) in [(cx, cy), (w - 1 - cx, cy), (cx, h - 1 - cy), (w - 1 - cx, h - 1 - cy)] {
+                let d = &mut out[(y * w + x) as usize];
+                let mix = |s: u8, b: u8| (b as f32 + (s as f32 - b as f32) * cover + 0.5) as u8;
+                *d = slint::Rgb8Pixel { r: mix(d.r, bg[0]), g: mix(d.g, bg[1]), b: mix(d.b, bg[2]) };
+            }
+        }
     }
     slint::Image::from_rgb8(buf)
 }
+

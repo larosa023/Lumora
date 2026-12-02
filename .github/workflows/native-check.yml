@@ -115,6 +115,17 @@ jobs:
           $p.Refresh()
           "default exited: $($p.HasExited) responding: $($p.Responding) memory: $([math]::Round($p.PrivateMemorySize64/1MB)) MB" | Tee-Object -Append shots/summary.txt
           if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          Start-Sleep 2
+
+          # The tray panel.
+          $env:LUMORA_NATIVE_OPEN = "tray"
+          $p = Start-Process target/release/lumora-native.exe -PassThru -RedirectStandardError "shots/tray-err.txt"
+          Start-Sleep 12
+          Shot tray
+          $p.Refresh()
+          "tray exited: $($p.HasExited) responding: $($p.Responding) memory: $([math]::Round($p.PrivateMemorySize64/1MB)) MB" | Tee-Object -Append shots/summary.txt
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          Remove-Item Env:LUMORA_NATIVE_OPEN
       # A pre-release (deleted after) holds the screenshots (easy to fetch through the API).
       - name: Keep the screenshots
         if: always()

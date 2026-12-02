@@ -768,19 +768,24 @@ impl Ctl {
 
 /// A small swatch image for a profile's colors.
 pub fn swatch(colors: &[Rgb]) -> slint::Image {
+    art(colors, 36, 8.0)
+}
+
+/// A rounded square of `n` pixels with the colors running across it
+/// diagonally (a rainbow when there are none).
+pub fn art(colors: &[Rgb], n: u32, corner: f32) -> slint::Image {
+    let n = n.clamp(8, 512);
     let cols: Vec<Rgb> = if colors.is_empty() {
         ["#ff2d55", "#ffd400", "#00ff85", "#00d4ff", "#7c5cff"].iter().filter_map(|h| Rgb::from_hex(h)).collect()
     } else {
         colors.to_vec()
     };
-    let n = 36u32;
     let mut buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(n, n);
     let r = n as f32 / 2.0;
     for (i, p) in buf.make_mut_slice().iter_mut().enumerate() {
         let x = (i as u32 % n) as f32 + 0.5;
         let y = (i as u32 / n) as f32 + 0.5;
         // Rounded square, diagonal gradient.
-        let corner = 8.0f32;
         let cx = x.clamp(corner, n as f32 - corner);
         let cy = y.clamp(corner, n as f32 - corner);
         let d = ((x - cx).powi(2) + (y - cy).powi(2)).sqrt();
