@@ -102,6 +102,17 @@ fn main() {
     if !platform::single_instance(|| post(|c| platform::show_window(c))) {
         return;
     }
+    // If something goes wrong, keep what happened for the troubleshooting
+    // report (a window-less app can't show it).
+    std::panic::set_hook(Box::new(|info| {
+        let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let msg = format!("{at} Lumora Native {} stopped: {info}\n", env!("CARGO_PKG_VERSION"));
+        eprint!("{msg}");
+        let path = crate::core::config_dir().join("native-crash.txt");
+        let old = std::fs::read_to_string(&path).unwrap_or_default();
+        let keep: String = old.lines().rev().take(20).collect::<Vec<_>>().into_iter().rev().map(|l| format!("{l}\n")).collect();
+        let _ = std::fs::write(&path, keep + &msg);
+    }));
     platform::pick_renderer();
     let ui = AppWindow::new().expect("window");
     ui.global::<App>().set_version(env!("CARGO_PKG_VERSION").into());
@@ -153,7 +164,11 @@ fn main() {
         ui.window().set_size(slint::LogicalSize::new(1200.0, 780.0));
     }
     if let (Some(x), Some(y)) = (st.x, st.y) {
-        ui.window().set_position(slint::PhysicalPosition::new(x, y));
+        // Only where a screen still is (a monitor may be gone, or an older
+        // version saved the off-screen spot of a minimized window).
+        if platform::on_a_screen(x, y) {
+            ui.window().set_position(slint::PhysicalPosition::new(x, y));
+        }
     }
     let start_hidden = core.settings().start_minimized || minimized;
     if !start_hidden {

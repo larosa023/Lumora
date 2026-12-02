@@ -464,27 +464,34 @@ impl DeviceView {
     /// Every LED's shape as coverage, drawn once in white.
     fn make_masks(&self) -> Vec<Vec<(u32, u8)>> {
         let t = self.transform();
-        let mut scratch = Pixmap::new(self.width.max(1), self.height.max(1)).expect("pixmap");
+        let (w, h) = (self.width as i32, self.height as i32);
         let white = paint([255, 255, 255, 255]);
         self.layout
             .leds
             .iter()
             .map(|l| {
-                scratch.fill(Color::TRANSPARENT);
                 let path = match l.key {
                     Some((kw, kh)) => round_rect(l.x + 0.08, l.y + 0.08, kw - 0.16, kh - 0.16, 0.12),
                     None if l.pill => round_rect(l.x - l.r * 0.6, l.y - l.r * 1.4, l.r * 1.2, l.r * 2.8, l.r * 0.6),
                     None => circle(l.x, l.y, l.r),
                 };
-                if let Some(p) = path {
-                    scratch.fill_path(&p, &white, FillRule::Winding, t, None);
+                let Some(p) = path.and_then(|p| p.transform(t)) else { return Vec::new() };
+                // Only the LED's own little square, not the whole card.
+                let b = p.bounds();
+                let (x0, y0) = ((b.left().floor() as i32 - 1).max(0), (b.top().floor() as i32 - 1).max(0));
+                let (x1, y1) = ((b.right().ceil() as i32 + 1).min(w), (b.bottom().ceil() as i32 + 1).min(h));
+                if x1 <= x0 || y1 <= y0 {
+                    return Vec::new();
                 }
+                let Some(mut scratch) = Pixmap::new((x1 - x0) as u32, (y1 - y0) as u32) else { return Vec::new() };
+                scratch.fill_path(&p, &white, FillRule::Winding, Transform::from_translate(-x0 as f32, -y0 as f32), None);
+                let sw = (x1 - x0) as usize;
                 scratch
                     .data()
                     .chunks_exact(4)
                     .enumerate()
                     .filter(|(_, px)| px[3] > 0)
-                    .map(|(i, px)| (i as u32, px[3]))
+                    .map(|(i, px)| ((((i / sw) as i32 + y0) * w + (i % sw) as i32 + x0) as u32, px[3]))
                     .collect()
             })
             .collect()

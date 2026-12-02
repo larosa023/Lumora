@@ -191,8 +191,31 @@ pub fn quit() {
     let _ = slint::quit_event_loop();
 }
 
+/// Whether a window placed at (x, y) would have its title bar on a screen.
+pub fn on_a_screen(x: i32, y: i32) -> bool {
+    if x <= -30000 || y <= -30000 {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::POINT;
+        use windows_sys::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTONULL};
+        // A point a little inside the window's top edge.
+        let p = POINT { x: x + 60, y: y + 16 };
+        // SAFETY: a plain query.
+        return !unsafe { MonitorFromPoint(p, MONITOR_DEFAULTTONULL) }.is_null();
+    }
+    #[allow(unreachable_code)]
+    true
+}
+
 fn save_geometry(ui: &AppWindow) {
     let w = ui.window();
+    // Minimized, Windows parks the window at -32000 with no size: keep
+    // the last real place instead.
+    if w.is_minimized() || w.position().x <= -30000 || w.size().width < 200 {
+        return;
+    }
     let max = w.is_maximized();
     let size = w.size();
     let pos = w.position();

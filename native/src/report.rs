@@ -235,6 +235,10 @@ pub fn build(core: &Core) -> String {
             let _ = writeln!(r, "(no log found)");
         }
     }
+    if let Ok(crashes) = std::fs::read_to_string(crate::core::config_dir().join("native-crash.txt")) {
+        let _ = writeln!(r, "\n--- Lumora Native problems ---\n{}", crashes.trim_end());
+    }
+    let _ = writeln!(r, "Drawing: {} (chosen: {})", crate::platform::started_with(), crate::platform::renderer());
     r
 }
 

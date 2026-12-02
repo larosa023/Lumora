@@ -41,8 +41,20 @@ jobs:
             if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
             Start-Sleep 2
           }
-          # The default (no SLINT_BACKEND), like a normal start.
+          # Saved while minimized by an older version: parked off-screen.
           Remove-Item Env:SLINT_BACKEND
+          $cfg = Join-Path $env:APPDATA 'app.lumora.rgb'
+          New-Item -ItemType Directory -Force $cfg | Out-Null
+          Set-Content (Join-Path $cfg 'native-window.json') '{"selected":"","x":-32000,"y":-32000,"w":1200,"h":780,"maximized":false}'
+          $p = Start-Process target/release/lumora-native.exe -PassThru
+          Start-Sleep 15
+          Shot offscreen
+          $p.Refresh()
+          "offscreen exited: $($p.HasExited) responding: $($p.Responding) memory: $([math]::Round($p.PrivateMemorySize64/1MB)) MB" | Tee-Object -Append shots/summary.txt
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          Remove-Item (Join-Path $cfg 'native-window.json')
+          Start-Sleep 2
+          # The default (no SLINT_BACKEND), like a normal start.
           $p = Start-Process target/release/lumora-native.exe -PassThru -RedirectStandardError "shots/default-err.txt"
           Start-Sleep 15
           Shot default

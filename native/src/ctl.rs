@@ -21,11 +21,31 @@ thread_local! {
 
 /// Runs `f` with the controller on the UI thread, from any thread.
 pub fn post(f: impl FnOnce(&mut Ctl) + Send + 'static) {
-    let _ = slint::invoke_from_event_loop(move || {
-        if let Some(c) = CTL.with(|c| c.borrow().clone()) {
-            f(&mut c.borrow_mut());
+    let _ = slint::invoke_from_event_loop(move || run_posted(Box::new(f)));
+}
+
+/// Runs a posted task, or (when the controller is busy: Windows runs the
+/// event loop inside window moves and resizes) tries again a moment later
+/// rather than failing.
+fn run_posted(f: Box<dyn FnOnce(&mut Ctl)>) {
+    let Some(c) = CTL.with(|c| c.borrow().clone()) else { return };
+    let busy = match c.try_borrow_mut() {
+        Ok(mut c) => {
+            f(&mut c);
+            return;
         }
-    });
+        Err(_) => true,
+    };
+    if busy {
+        {
+            let mut f = Some(f);
+            slint::Timer::single_shot(Duration::from_millis(15), move || {
+                if let Some(f) = f.take() {
+                    run_posted(f);
+                }
+            });
+        }
+    }
 }
 
 /// Runs `f` with the controller now (UI thread only).
