@@ -49,7 +49,7 @@ jobs:
           $p.Refresh()
           "default exited: $($p.HasExited) responding: $($p.Responding) memory: $([math]::Round($p.PrivateMemorySize64/1MB)) MB" | Tee-Object -Append shots/summary.txt
           if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
-      # A draft release holds the screenshots (easy to fetch through the API).
+      # A pre-release (deleted after) holds the screenshots (easy to fetch through the API).
       - name: Keep the screenshots
         if: always()
         shell: pwsh
@@ -57,4 +57,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release delete native-check --yes 2>$null
-          gh release create native-check --draft --title "Native check" --notes "Screenshots from the Native check workflow" (Get-ChildItem shots | Where-Object { $_.Length -gt 0 } | ForEach-Object { $_.FullName })
+          gh release create native-check --prerelease --title "Native check" --notes "Screenshots from the Native check workflow" (Get-ChildItem shots | Where-Object { $_.Length -gt 0 } | ForEach-Object { $_.FullName })
