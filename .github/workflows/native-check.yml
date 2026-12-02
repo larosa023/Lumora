@@ -57,4 +57,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release delete native-check --yes 2>$null
-          gh release create native-check --draft --title "Native check" --notes "Screenshots from the Native check workflow" (Get-ChildItem shots | ForEach-Object { $_.FullName })
+          gh release create native-check --draft --title "Native check" --notes "Screenshots from the Native check workflow" (Get-ChildItem shots | Where-Object { $_.Length -gt 0 } | ForEach-Object { $_.FullName })
