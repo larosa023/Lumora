@@ -1366,7 +1366,7 @@ mod tests {
     fn a_cooler_that_stops_answering_doesnt_hold_up_the_others() {
         let (backend, _kraken) = FakeBackend::with_kraken(0x300C);
         let hydro = backend.add_hydro(0x0C13);
-        hydro.lock().unwrap().stall = Some(Duration::from_secs(3));
+        hydro.lock().unwrap().stall = Some(Duration::from_secs(8));
         let fans = backend.add_fans(0x2019);
         let m = manager(backend, BTreeMap::new(), &[]);
         wait("discovery", || m.views().len() == 3);
@@ -1385,8 +1385,9 @@ mod tests {
         m.set_config(&fan_id, on);
         // The fans follow the Kraken's liquid while the Corsair is stuck.
         wait("live duty", || fans.lock().unwrap().duties == [51, 51, 51]);
+        // Well under the stall, with room for a busy test machine.
         assert!(
-            start.elapsed() < Duration::from_secs(4),
+            start.elapsed() < Duration::from_secs(6),
             "the fans waited {:?} on the stuck cooler",
             start.elapsed()
         );
