@@ -79,7 +79,7 @@ jobs:
             [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
           }
           "@
-          function Drag($x, $y, $dx, $dy) {
+          function Drag([int]$x, [int]$y, [int]$dx, [int]$dy) {
             [W]::SetCursorPos($x, $y); Start-Sleep -Milliseconds 300
             [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 200
             for ($i = 1; $i -le 10; $i++) { [W]::SetCursorPos($x + $dx * $i / 10, $y + $dy * $i / 10); Start-Sleep -Milliseconds 40 }
@@ -94,7 +94,7 @@ jobs:
             [W]::GetWindowRect($h, [ref]$r) | Out-Null; $before = "$($r.L),$($r.T),$($r.R),$($r.B)"
             Drag ($r.L + 300) ($r.T + 20) 120 60
             [W]::GetWindowRect($h, [ref]$r) | Out-Null; $moved = "$($r.L),$($r.T),$($r.R),$($r.B)"
-            Drag ($r.L + 2) ($r.T + 300) -100 0
+            Drag ($r.L + 2) ($r.T + 300) (-100) 0
             [W]::GetWindowRect($h, [ref]$r) | Out-Null; $sized = "$($r.L),$($r.T),$($r.R),$($r.B)"
             "drag round $round : before $before  after move $moved  after resize $sized" | Tee-Object -Append shots/summary.txt
           }
