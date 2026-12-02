@@ -170,6 +170,23 @@ fn main() {
     {
         use slint::winit_030::{winit, WinitWindowAccessor};
         ui.window().on_winit_window_event(|_, ev| {
+            // Minimized (Windows reports a 0×0 size) or covered: stop drawing
+            // previews until it's back.
+            let hidden = match ev {
+                winit::event::WindowEvent::Occluded(o) => Some(*o),
+                winit::event::WindowEvent::Resized(s) => Some(s.width == 0 || s.height == 0),
+                _ => None,
+            };
+            if let Some(h) = hidden {
+                with(|c| {
+                    if c.minimized && !h {
+                        if let Some(ui) = c.ui.upgrade() {
+                            c.lt.redraw(&ui);
+                        }
+                    }
+                    c.minimized = h;
+                });
+            }
             if let winit::event::WindowEvent::MouseInput { state: winit::event::ElementState::Pressed, button, .. } = ev {
                 match button {
                     winit::event::MouseButton::Back => with(|c| c.go_back()),

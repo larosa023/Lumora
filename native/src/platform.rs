@@ -54,18 +54,50 @@ pub fn single_instance(on_show: impl Fn() + Send + 'static) -> bool {
     }
 }
 
-/// Where Lumora Native notes that the graphics card's drawing (OpenGL)
-/// didn't work, so it draws on the CPU from then on.
-fn renderer_marker() -> std::path::PathBuf {
-    crate::core::config_dir().join("native-software-renderer")
+/// How the window is drawn: "cpu" (the default: Slint's own renderer,
+/// a few tens of MB) or "gpu" (OpenGL: smoother at high frame rates, but the
+/// graphics driver alone takes 100 MB or more).
+fn renderer_file() -> std::path::PathBuf {
+    crate::core::config_dir().join("native-renderer")
 }
 
-/// Before the window exists: draw on the CPU if OpenGL failed before.
-pub fn pick_renderer() {
-    if std::env::var_os("SLINT_BACKEND").is_none() && renderer_marker().exists() {
-        // SAFETY: nothing else runs yet.
-        unsafe { std::env::set_var("SLINT_BACKEND", "winit-software") };
+pub fn renderer() -> String {
+    match std::fs::read_to_string(renderer_file()).map(|s| s.trim().to_string()) {
+        Ok(s) if s == "gpu" => s,
+        _ => "cpu".into(),
     }
+}
+
+pub fn set_renderer(r: &str) {
+    let _ = std::fs::write(renderer_file(), r);
+}
+
+/// The renderer this run started with.
+static STARTED_WITH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+pub fn started_with() -> String {
+    STARTED_WITH.get().cloned().unwrap_or_else(renderer)
+}
+
+/// Before the window exists: pick how it's drawn.
+pub fn pick_renderer() {
+    if std::env::var_os("SLINT_BACKEND").is_none() {
+        let backend = if renderer() == "gpu" { "winit-femtovg" } else { "winit-software" };
+        // SAFETY: nothing else runs yet.
+        unsafe { std::env::set_var("SLINT_BACKEND", backend) };
+    }
+    let r = if std::env::var("SLINT_BACKEND").map(|b| b.contains("software")).unwrap_or(false) { "cpu" } else { "gpu" };
+    let _ = STARTED_WITH.set(r.into());
+}
+
+/// Starts Lumora Native again (to switch renderers).
+pub fn restart(c: &mut Ctl) {
+    crate::system::overlay_close_all();
+    c.core.shutdown();
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = std::process::Command::new(exe).env("LUMORA_NATIVE_RELAUNCH", "1").env_remove("SLINT_BACKEND").spawn();
+    }
+    std::process::exit(0);
 }
 
 /// Shows the window; if the GPU drawing can't start, switches to CPU
@@ -76,12 +108,13 @@ pub fn show_or_fallback(ui: &AppWindow, core: &Core) {
         if std::env::var("SLINT_BACKEND").map(|b| b.contains("software")).unwrap_or(false) {
             panic!("the window can't be shown: {e}");
         }
-        let _ = std::fs::write(renderer_marker(), b"opengl failed\n");
+        set_renderer("cpu");
         core.shutdown();
         if let Ok(exe) = std::env::current_exe() {
             let _ = std::process::Command::new(exe)
                 .args(std::env::args().skip(1))
                 .env("LUMORA_NATIVE_RELAUNCH", "1")
+                .env_remove("SLINT_BACKEND")
                 .spawn();
         }
         std::process::exit(0);

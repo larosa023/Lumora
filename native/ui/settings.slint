@@ -22,6 +22,11 @@ export global Prefs {
     in property <string> port;
     in property <string> demo;
     in property <string> fps;
+    // "cpu" (lightest on memory) or "gpu"; applies after a restart.
+    in property <string> renderer;
+    in property <bool> renderer-restart;
+    callback renderer-changed(string);
+    callback restart();
     in property <string> unit-temp;
     in property <string> unit-memory;
     in property <string> unit-network;
@@ -342,6 +347,17 @@ export component SettingsSheet inherits Rectangle {
                             items: [{ value: "20", label: "20 fps, lightest", icon: "" }, { value: "30", label: "30 fps", icon: "" }, { value: "60", label: "60 fps, smoothest", icon: "" }];
                             selected: Prefs.fps;
                             picked(v) => { Prefs.fps-changed(v); }
+                        }
+                        Note { text: "Drawing the window. The processor uses the least memory; the graphics card is smoother at 60 fps but its driver takes 100 MB or more."; }
+                        Segmented {
+                            items: [{ value: "cpu", label: "Processor, lightest", icon: "" }, { value: "gpu", label: "Graphics card", icon: "" }];
+                            selected: Prefs.renderer;
+                            picked(v) => { Prefs.renderer-changed(v); }
+                        }
+                        if Prefs.renderer-restart: HorizontalLayout {
+                            spacing: 10px;
+                            Note { text: "Restart Lumora Native to switch."; vertical-alignment: center; horizontal-stretch: 1; }
+                            Btn { text: "Restart now"; clicked => { Prefs.restart(); } }
                         }
                     }
                     Rule { }

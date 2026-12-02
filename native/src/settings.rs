@@ -62,6 +62,9 @@ pub fn render(c: &Ctl) {
         .into(),
     );
     p.set_fps(s.fps.to_string().into());
+    let r = crate::platform::renderer();
+    p.set_renderer_restart(r != crate::platform::started_with());
+    p.set_renderer(r.into());
     p.set_unit_temp(s.units.temp.clone().into());
     p.set_unit_memory(s.units.memory.clone().into());
     p.set_unit_network(s.units.network.clone().into());
@@ -310,6 +313,13 @@ pub fn install(ui: &AppWindow) {
             save(c, |s| s.demo_devices = mode)
         })
     });
+    p.on_renderer_changed(|v| {
+        with(|c| {
+            crate::platform::set_renderer(&v);
+            render(c);
+        })
+    });
+    p.on_restart(|| with(crate::platform::restart));
     p.on_fps_changed(|v| with(|c| save(c, |s| s.fps = v.parse().unwrap_or(30))));
     p.on_units_changed(|which, v| {
         with(|c| {

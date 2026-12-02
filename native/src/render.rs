@@ -315,6 +315,9 @@ pub struct DeviceView {
     pal: Palette,
     /// The colors last drawn, so an unchanged frame isn't drawn again.
     drawn: Vec<u8>,
+    /// Each LED's shape at full size, as (pixel, coverage), made once:
+    /// painting these is far quicker than filling the shapes every frame.
+    masks: Option<Vec<Vec<(u32, u8)>>>,
 }
 
 impl DeviceView {
@@ -326,7 +329,7 @@ impl DeviceView {
         let scale = (pw / layout.w).min(ph / layout.h).max(0.01);
         let ox = (w as f32 - layout.w * scale) / 2.0;
         let oy = (h as f32 - layout.h * scale) / 2.0;
-        DeviceView { layout, width: w, height: h, scale, ox, oy, bloom, base: None, glow: None, pal, drawn: Vec::new() }
+        DeviceView { layout, width: w, height: h, scale, ox, oy, bloom, base: None, glow: None, pal, drawn: Vec::new(), masks: None }
     }
 
     pub fn size(&self) -> (u32, u32) {
@@ -458,6 +461,71 @@ impl DeviceView {
         }
     }
 
+    /// Every LED's shape as coverage, drawn once in white.
+    fn make_masks(&self) -> Vec<Vec<(u32, u8)>> {
+        let t = self.transform();
+        let mut scratch = Pixmap::new(self.width.max(1), self.height.max(1)).expect("pixmap");
+        let white = paint([255, 255, 255, 255]);
+        self.layout
+            .leds
+            .iter()
+            .map(|l| {
+                scratch.fill(Color::TRANSPARENT);
+                let path = match l.key {
+                    Some((kw, kh)) => round_rect(l.x + 0.08, l.y + 0.08, kw - 0.16, kh - 0.16, 0.12),
+                    None if l.pill => round_rect(l.x - l.r * 0.6, l.y - l.r * 1.4, l.r * 1.2, l.r * 2.8, l.r * 0.6),
+                    None => circle(l.x, l.y, l.r),
+                };
+                if let Some(p) = path {
+                    scratch.fill_path(&p, &white, FillRule::Winding, t, None);
+                }
+                scratch
+                    .data()
+                    .chunks_exact(4)
+                    .enumerate()
+                    .filter(|(_, px)| px[3] > 0)
+                    .map(|(i, px)| (i as u32, px[3]))
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// The LEDs at full size, through their masks.
+    fn paint_leds(&mut self, out: &mut Pixmap, colors: &[u8], key_alpha: f32) {
+        if self.masks.is_none() {
+            self.masks = Some(self.make_masks());
+        }
+        let masks = self.masks.as_ref().expect("made above");
+        let off = self.pal.off;
+        let dst = out.data_mut();
+        for (l, mask) in self.layout.leds.iter().zip(masks) {
+            let c = colors.get(l.i * 3..l.i * 3 + 3).map(|c| [c[0], c[1], c[2]]).unwrap_or([0, 0, 0]);
+            let lum = c[0].max(c[1]).max(c[2]);
+            let (rgb, alpha) = if l.key.is_some() {
+                if lum <= 2 {
+                    continue;
+                }
+                (c, (key_alpha * 255.0) as u32)
+            } else if lum > 2 {
+                (c, 255)
+            } else {
+                ([off[0], off[1], off[2]], off[3] as u32)
+            };
+            for &(i, cov) in mask {
+                let a = cov as u32 * alpha / 255;
+                if a == 0 {
+                    continue;
+                }
+                let o = &mut dst[i as usize * 4..i as usize * 4 + 4];
+                let inv = 255 - a;
+                o[0] = ((rgb[0] as u32 * a + o[0] as u32 * inv) / 255) as u8;
+                o[1] = ((rgb[1] as u32 * a + o[1] as u32 * inv) / 255) as u8;
+                o[2] = ((rgb[2] as u32 * a + o[2] as u32 * inv) / 255) as u8;
+                o[3] = (a + o[3] as u32 * inv / 255).min(255) as u8;
+            }
+        }
+    }
+
     /// Draw the next frame even if the colors are the same.
     pub fn forget(&mut self) {
         self.drawn.clear();
@@ -499,8 +567,7 @@ impl DeviceView {
                 add_upscaled(&mut out, g, 0.35 * self.bloom, 0.0, false);
             }
         }
-        let t = self.transform();
-        self.draw_leds(&mut out, t, colors, 0.92, false);
+        self.paint_leds(&mut out, colors, 0.92);
         out
     }
 }

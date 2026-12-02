@@ -62,6 +62,8 @@ pub struct Ctl {
     last_tile: Instant,
     pub frames: Arc<Mutex<HashMap<String, Vec<u8>>>>,
     pub window_visible: bool,
+    /// Minimized (or fully covered): previews and tiles stop drawing.
+    pub minimized: bool,
     pub folded: std::collections::HashSet<String>,
     followed: Option<[f32; 3]>,
     pub extra_nav: Box<dyn Fn(&Ctl) -> Vec<NavRow>>,
@@ -87,6 +89,7 @@ impl Ctl {
             last_tile: Instant::now(),
             frames: Arc::new(Mutex::new(HashMap::new())),
             window_visible: true,
+            minimized: false,
             folded: std::collections::HashSet::new(),
             followed: None,
             extra_nav: Box::new(|_| Vec::new()),
@@ -632,7 +635,8 @@ impl Ctl {
                 return;
             }
             with(|c| {
-                if !c.window_visible {
+                if !c.window_visible || c.minimized {
+                    c.lt.last.extend(fresh);
                     return;
                 }
                 let drew = fresh.keys().any(|k| c.lt.shown.contains(k));
@@ -648,7 +652,7 @@ impl Ctl {
         });
         self.tile_timer.start(TimerMode::Repeated, Duration::from_millis(33), || {
             with(|c| {
-                if !c.window_visible || c.page() != "lighting" {
+                if !c.window_visible || c.minimized || c.page() != "lighting" {
                     return;
                 }
                 let now = Instant::now();
