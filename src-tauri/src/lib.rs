@@ -510,6 +510,7 @@ async fn diagnostic_report(
     }
     {
         let pass_times = cooling.pass_times();
+        let pass_lines = cooling.pass_report();
         let cooling = cooling.views();
         let cpu = lumora_core::temps::cpu::status();
         let _ = writeln!(
@@ -547,6 +548,9 @@ async fn diagnostic_report(
             "Cooling pass: last {} ms, slowest {} ms",
             pass_times.0, pass_times.1
         );
+        for line in pass_lines {
+            let _ = writeln!(r, "  {line}");
+        }
         if cooling.is_empty() {
             let _ = writeln!(r, "(none found)");
         }

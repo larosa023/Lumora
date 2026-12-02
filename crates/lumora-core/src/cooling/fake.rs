@@ -247,6 +247,9 @@ pub struct FakeHydroState {
     pub needs_setup: bool,
     /// Simulates "installed, restart pending".
     pub needs_restart: bool,
+    /// Simulates a cooler that's stopped answering: every read waits this
+    /// long and gets nothing.
+    pub stall: Option<Duration>,
     queue: VecDeque<Vec<u8>>,
 }
 
@@ -263,6 +266,7 @@ impl FakeHydroState {
             writes: 0,
             needs_setup: false,
             needs_restart: false,
+            stall: None,
             queue: VecDeque::new(),
         }
     }
@@ -303,6 +307,11 @@ impl Link for FakeHydro {
     }
 
     fn read(&mut self, _timeout: Duration) -> io::Result<Option<Vec<u8>>> {
+        let stall = self.0.lock().unwrap().stall;
+        if let Some(d) = stall {
+            std::thread::sleep(d);
+            return Ok(None);
+        }
         Ok(self.0.lock().unwrap().queue.pop_front())
     }
 }

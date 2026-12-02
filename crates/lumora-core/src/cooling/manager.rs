@@ -127,6 +127,12 @@ struct Runtime {
     status_fails: u32,
     /// The last liquid reading and when, to ride over a missed one.
     last_liquid: Option<(f32, Instant)>,
+    /// Setup (or the restart after it) just finished: try connecting now.
+    reachable_now: bool,
+    /// How long this cooler's last and slowest pass took, and what it was
+    /// doing in the slowest one (for the troubleshooting report).
+    pass_ms: u64,
+    slowest: (u64, &'static str),
 }
 
 /// Lists running vendor apps (process names), injected so tests don't depend
@@ -149,6 +155,9 @@ struct Shared {
     /// for the troubleshooting report.
     pass_ms: std::sync::atomic::AtomicU64,
     slowest_ms: std::sync::atomic::AtomicU64,
+    /// The same for looking for coolers (every few seconds).
+    discover_ms: std::sync::atomic::AtomicU64,
+    discover_slowest_ms: std::sync::atomic::AtomicU64,
 }
 
 impl Shared {
@@ -167,6 +176,9 @@ const POLL: Duration = Duration::from_secs(1);
 const STATUS_FAILS_ALLOWED: u32 = 4;
 /// How long a missed liquid reading is covered by the last good one.
 const LIQUID_HOLD: Duration = Duration::from_secs(10);
+/// How long other fans keep following the last liquid reading of a cooler
+/// that's stopped answering (or is reconnecting) before they fall back.
+const LIQUID_SHARED_HOLD: Duration = Duration::from_secs(30);
 const DISCOVER_EVERY: Duration = Duration::from_secs(5);
 const OWNER_CHECK_EVERY: Duration = Duration::from_secs(10);
 const RETRY_AFTER: Duration = Duration::from_secs(5);
@@ -245,6 +257,8 @@ impl CoolingManager {
             listener,
             pass_ms: Default::default(),
             slowest_ms: Default::default(),
+            discover_ms: Default::default(),
+            discover_slowest_ms: Default::default(),
         });
         let s = shared.clone();
         let thread = thread::Builder::new()
@@ -267,6 +281,31 @@ impl CoolingManager {
             self.shared.pass_ms.load(Ordering::Relaxed),
             self.shared.slowest_ms.load(Ordering::Relaxed),
         )
+    }
+
+    /// Each cooler's pass times, one line each, for the troubleshooting
+    /// report: a slow cooler shows up by name (and no longer holds up the
+    /// others: each cooler is looked after on its own thread).
+    pub fn pass_report(&self) -> Vec<String> {
+        let mut lines = vec![format!(
+            "Looking for coolers: last {} ms, slowest {} ms",
+            self.shared.discover_ms.load(Ordering::Relaxed),
+            self.shared.discover_slowest_ms.load(Ordering::Relaxed)
+        )];
+        lines.extend(self.shared.lock().coolers.iter().map(|r| {
+            format!(
+                "{}: last {} ms, slowest {} ms{}",
+                r.model.name(),
+                r.pass_ms,
+                r.slowest.0,
+                if r.slowest.1.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({})", r.slowest.1)
+                }
+            )
+        }));
+        lines
     }
 
     pub fn configs(&self) -> BTreeMap<String, CoolerConfig> {
@@ -545,7 +584,7 @@ fn views(inner: &Inner) -> Vec<CoolerView> {
 }
 
 /// Brings one taken-over cooler in line with its settings and reads it.
-fn service(r: &mut Runtime, cfg: &CoolerConfig, backend: &mut dyn Backend) {
+fn service(r: &mut Runtime, cfg: &CoolerConfig, backend: &SharedBackend) {
     let now = Instant::now();
     if r.found.needs_setup {
         r.state = CoolerState::NeedsSetup;
@@ -567,7 +606,11 @@ fn service(r: &mut Runtime, cfg: &CoolerConfig, backend: &mut dyn Backend) {
         }
         r.state = CoolerState::Connecting;
         let model = r.model;
-        let opened = backend.open(&r.found).and_then(|link| {
+        let link = backend
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .open(&r.found);
+        let opened = link.and_then(|link| {
             let mut d = model.driver(link);
             d.initialize()?;
             Ok(d)
@@ -688,7 +731,11 @@ fn service(r: &mut Runtime, cfg: &CoolerConfig, backend: &mut dyn Backend) {
                     let shown = (|| -> std::io::Result<()> {
                         let px = super::screen::pixels(s, size, &values)?;
                         if px.is_some() && d.wants_bulk() {
-                            d.attach_bulk(backend.open_bulk(&r.found)?);
+                            let bulk = backend
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .open_bulk(&r.found)?;
+                            d.attach_bulk(bulk);
                         }
                         d.set_screen(s, px.as_deref())
                     })();
@@ -747,11 +794,19 @@ fn service(r: &mut Runtime, cfg: &CoolerConfig, backend: &mut dyn Backend) {
     }
 }
 
-fn run(shared: Arc<Shared>, mut backend: Box<dyn Backend>, owner_check: OwnerCheck) {
+/// The backend, shared by the coolers' threads (held only while opening).
+type SharedBackend = Arc<Mutex<Box<dyn Backend>>>;
+
+fn run(shared: Arc<Shared>, backend: Box<dyn Backend>, owner_check: OwnerCheck) {
+    let backend: SharedBackend = Arc::new(Mutex::new(backend));
     let mut next_discover = Instant::now();
     let mut next_owner_check = Instant::now();
     let mut last_sent: Option<Vec<CoolerView>> = None;
     let mut published = false;
+    // One thread per cooler, so one that's slow to answer (or to connect)
+    // can't hold up the others: a stuck AIO used to stall the GPU and
+    // motherboard fans for as long as it took.
+    let mut workers: BTreeMap<String, JoinHandle<()>> = BTreeMap::new();
 
     while !shared.stop.load(Ordering::SeqCst) {
         let now = Instant::now();
@@ -761,7 +816,12 @@ fn run(shared: Arc<Shared>, mut backend: Box<dyn Backend>, owner_check: OwnerChe
             next_owner_check = now + OWNER_CHECK_EVERY;
         }
         if now >= next_discover {
-            let found = backend.discover();
+            let found = backend.lock().unwrap_or_else(|e| e.into_inner()).discover();
+            let took = now.elapsed().as_millis() as u64;
+            shared.discover_ms.store(took, Ordering::Relaxed);
+            shared
+                .discover_slowest_ms
+                .fetch_max(took, Ordering::Relaxed);
             let mut inner = shared.lock();
             inner
                 .coolers
@@ -775,9 +835,7 @@ fn run(shared: Arc<Shared>, mut backend: Box<dyn Backend>, owner_check: OwnerChe
                     r.found.needs_restart = f.needs_restart;
                     r.found.problem = f.problem.clone();
                     if reachable_now {
-                        r.state = CoolerState::Idle;
-                        r.message.clear();
-                        r.retry_at = now;
+                        r.reachable_now = true;
                     }
                     continue;
                 }
@@ -799,63 +857,38 @@ fn run(shared: Arc<Shared>, mut backend: Box<dyn Backend>, owner_check: OwnerChe
                         software: BTreeSet::new(),
                         status_fails: 0,
                         last_liquid: None,
+                        reachable_now: false,
+                        pass_ms: 0,
+                        slowest: (0, ""),
                     });
+                }
+            }
+            let ids: Vec<String> = inner.coolers.iter().map(|r| r.found.id.clone()).collect();
+            drop(inner);
+            workers.retain(|_, w| !w.is_finished());
+            for id in ids {
+                if workers.contains_key(&id) {
+                    continue;
+                }
+                let (s, b, key) = (shared.clone(), backend.clone(), id.clone());
+                if let Ok(w) = thread::Builder::new()
+                    .name("lumora-cooler".into())
+                    .spawn(move || look_after(s, b, key))
+                {
+                    workers.insert(id, w);
                 }
             }
             next_discover = now + DISCOVER_EVERY;
         }
 
-        // Service each cooler without holding the lock during USB traffic.
-        let jobs: Vec<(usize, CoolerConfig)> = {
-            let inner = shared.lock();
-            inner
-                .coolers
-                .iter()
-                .enumerate()
-                .map(|(i, r)| {
-                    (
-                        i,
-                        inner.configs.get(&r.found.id).cloned().unwrap_or_default(),
-                    )
-                })
-                .collect()
-        };
-        let mut liquid = None;
-        for (i, cfg) in jobs {
-            let mut runtime = {
-                let mut inner = shared.lock();
-                let Some(r) = inner.coolers.get_mut(i) else {
-                    continue;
-                };
-                // Take the runtime out briefly; a placeholder keeps indices stable.
-                let placeholder = r.shallow();
-                std::mem::replace(r, placeholder)
-            };
-            if cfg.takeover {
-                service(&mut runtime, &cfg, backend.as_mut());
-            } else {
-                // Hand it back: close our handle, keep the last curve on the
-                // device (a liquid one, not a speed Lumora was driving live).
-                if let Some(d) = runtime.driver.as_mut() {
-                    restore_curves(d.as_mut(), &runtime.model, &cfg, &runtime.software);
-                }
-                runtime.software.clear();
-                runtime.driver = None;
-                runtime.status = None;
-                runtime.state = CoolerState::Idle;
-                runtime.message.clear();
-                runtime.retry_at = now;
-            }
-            if liquid.is_none() {
-                liquid = runtime.status.as_ref().and_then(|s| s.liquid_c);
-            }
-            if let Some(r) = shared.lock().coolers.get_mut(i) {
-                *r = runtime;
-            }
-        }
-        let took = now.elapsed().as_millis() as u64;
-        shared.pass_ms.store(took, Ordering::Relaxed);
-        shared.slowest_ms.fetch_max(took, Ordering::Relaxed);
+        // The liquid other fans follow: the first cooler with a fresh one.
+        // A cooler that stops answering stops counting after a short hold,
+        // rather than leaving an old number in charge.
+        let liquid = shared.lock().coolers.iter().find_map(|r| {
+            r.last_liquid
+                .filter(|(_, at)| at.elapsed() < LIQUID_SHARED_HOLD)
+                .map(|(c, _)| c)
+        });
         // Only touch the shared reading when this manager owns it.
         if liquid.is_some() || published {
             temps::set("liquid", liquid);
@@ -871,6 +904,18 @@ fn run(shared: Arc<Shared>, mut backend: Box<dyn Backend>, owner_check: OwnerChe
         let guard = shared.lock();
         if !shared.stop.load(Ordering::SeqCst) {
             let _ = shared.wake.wait_timeout(guard, POLL);
+        }
+    }
+
+    // Let each cooler's thread finish its pass (not forever: a cooler that
+    // isn't answering mustn't keep Lumora from closing).
+    let end = Instant::now() + Duration::from_secs(4);
+    for (_, w) in workers {
+        while !w.is_finished() && Instant::now() < end {
+            thread::sleep(Duration::from_millis(20));
+        }
+        if w.is_finished() {
+            let _ = w.join();
         }
     }
 
@@ -891,6 +936,79 @@ fn run(shared: Arc<Shared>, mut backend: Box<dyn Backend>, owner_check: OwnerChe
                     },
                     None,
                 );
+            }
+        }
+    }
+}
+
+/// Looks after one cooler, about once a second, until it's gone or Lumora
+/// stops.
+fn look_after(shared: Arc<Shared>, backend: SharedBackend, id: String) {
+    while !shared.stop.load(Ordering::SeqCst) {
+        let start = Instant::now();
+        // Take the runtime out while talking to the cooler (no lock held
+        // during USB traffic); a placeholder keeps its place in the list.
+        let taken = {
+            let mut inner = shared.lock();
+            let cfg = inner.configs.get(&id).cloned().unwrap_or_default();
+            match inner.coolers.iter_mut().find(|r| r.found.id == id) {
+                Some(r) => {
+                    let placeholder = r.shallow();
+                    Some((std::mem::replace(r, placeholder), cfg))
+                }
+                None => None,
+            }
+        };
+        let Some((mut runtime, cfg)) = taken else {
+            return;
+        };
+        if runtime.reachable_now {
+            runtime.reachable_now = false;
+            runtime.state = CoolerState::Idle;
+            runtime.message.clear();
+            runtime.retry_at = start;
+        }
+        let doing = if runtime.driver.is_none() {
+            "connecting"
+        } else {
+            "running"
+        };
+        if cfg.takeover {
+            service(&mut runtime, &cfg, &backend);
+        } else {
+            // Hand it back: close our handle, keep the last curve on the
+            // device (a liquid one, not a speed Lumora was driving live).
+            if let Some(d) = runtime.driver.as_mut() {
+                restore_curves(d.as_mut(), &runtime.model, &cfg, &runtime.software);
+            }
+            runtime.software.clear();
+            runtime.driver = None;
+            runtime.status = None;
+            runtime.state = CoolerState::Idle;
+            runtime.message.clear();
+            runtime.retry_at = start;
+        }
+        let took = start.elapsed().as_millis() as u64;
+        runtime.pass_ms = took;
+        if took > runtime.slowest.0 {
+            runtime.slowest = (took, doing);
+        }
+        shared.pass_ms.store(took, Ordering::Relaxed);
+        shared.slowest_ms.fetch_max(took, Ordering::Relaxed);
+        {
+            let mut inner = shared.lock();
+            let Some(r) = inner.coolers.iter_mut().find(|r| r.found.id == id) else {
+                // Unplugged meanwhile: dropping it closes the handle.
+                return;
+            };
+            // Discovery may have changed these while it was out.
+            runtime.found.needs_setup = r.found.needs_setup;
+            runtime.found.needs_restart = r.found.needs_restart;
+            runtime.found.problem = r.found.problem.clone();
+            runtime.reachable_now |= r.reachable_now;
+            *r = runtime;
+            if !shared.stop.load(Ordering::SeqCst) {
+                let _ = shared.wake.wait_timeout(inner, POLL);
             }
         }
     }
@@ -934,6 +1052,9 @@ impl Runtime {
             software: self.software.clone(),
             status_fails: self.status_fails,
             last_liquid: self.last_liquid,
+            reachable_now: self.reachable_now,
+            pass_ms: self.pass_ms,
+            slowest: self.slowest,
         }
     }
 }
@@ -1239,6 +1360,47 @@ mod tests {
         wait("safe speed", || {
             fans.lock().unwrap().duties == [nzxt_fans::SAFE_DUTY; 3]
         });
+    }
+
+    #[test]
+    fn a_cooler_that_stops_answering_doesnt_hold_up_the_others() {
+        let (backend, _kraken) = FakeBackend::with_kraken(0x300C);
+        let hydro = backend.add_hydro(0x0C13);
+        hydro.lock().unwrap().stall = Some(Duration::from_secs(3));
+        let fans = backend.add_fans(0x2019);
+        let m = manager(backend, BTreeMap::new(), &[]);
+        wait("discovery", || m.views().len() == 3);
+        let on = CoolerConfig {
+            takeover: true,
+            ..Default::default()
+        };
+        for v in m.views() {
+            if v.kind != "fans" {
+                m.set_config(&v.id, on.clone());
+            }
+        }
+        thread::sleep(Duration::from_millis(1500));
+        let fan_id = m.views().into_iter().find(|c| c.kind == "fans").unwrap().id;
+        let start = Instant::now();
+        m.set_config(&fan_id, on);
+        // The fans follow the Kraken's liquid while the Corsair is stuck.
+        wait("live duty", || fans.lock().unwrap().duties == [51, 51, 51]);
+        assert!(
+            start.elapsed() < Duration::from_secs(4),
+            "the fans waited {:?} on the stuck cooler",
+            start.elapsed()
+        );
+        assert!(
+            m.pass_report()
+                .iter()
+                .any(|l| l.contains("H115i") || l.contains("Hydro")),
+            "{:?}",
+            m.pass_report()
+        );
+        // Don't wait for the stuck one at shutdown longer than the cap.
+        let t = Instant::now();
+        m.shutdown();
+        assert!(t.elapsed() < Duration::from_secs(6));
     }
 
     #[test]
