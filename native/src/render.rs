@@ -683,3 +683,44 @@ mod bench {
         }
     }
 }
+
+/// The stage's background at its real size: rounded, with two soft glows in
+/// the ambient color (the same as the original's CSS). Opaque, so showing
+/// it is a plain copy.
+pub fn stage_background(w: u32, h: u32, radius: f32, stage: [u8; 3], amb: [u8; 3], bg: [u8; 3]) -> slint::Image {
+    use tiny_skia::{GradientStop, Point, RadialGradient, SpreadMode};
+    let (w, h) = (w.clamp(1, 8192), h.clamp(1, 8192));
+    let Some(mut pm) = Pixmap::new(w, h) else { return slint::Image::default() };
+    pm.fill(Color::from_rgba8(bg[0], bg[1], bg[2], 255));
+    let (fw, fh) = (w as f32, h as f32);
+    if let Some(shape) = round_rect(0.0, 0.0, fw, fh, radius) {
+        pm.fill_path(&shape, &paint([stage[0], stage[1], stage[2], 255]), FillRule::Winding, Transform::identity(), None);
+        let glow = |a: f32| Color::from_rgba8(amb[0], amb[1], amb[2], (a * 255.0) as u8);
+        let clear = Color::from_rgba8(amb[0], amb[1], amb[2], 0);
+        // A wide glow rising from below the middle, and a faint one overall.
+        let (gw, gh) = (fw * 1.4, fh * 1.1);
+        let (cx, cy) = (fw / 2.0, fh * 0.45 + gh / 2.0);
+        let r1 = ((gw / 2.0).powi(2) + (gh / 2.0).powi(2)).sqrt();
+        let r2 = ((fw / 2.0).powi(2) + (fh / 2.0).powi(2)).sqrt();
+        for (c, r, a, end) in [((cx, cy), r1, 0.20, 0.60), ((fw / 2.0, fh / 2.0), r2, 0.07, 0.70)] {
+            if let Some(shader) = RadialGradient::new(
+                Point::from_xy(c.0, c.1),
+                Point::from_xy(c.0, c.1),
+                r,
+                vec![GradientStop::new(0.0, glow(a)), GradientStop::new(end, clear), GradientStop::new(1.0, clear)],
+                SpreadMode::Pad,
+                Transform::identity(),
+            ) {
+                let mut p = Paint::default();
+                p.shader = shader;
+                p.anti_alias = true;
+                pm.fill_path(&shape, &p, FillRule::Winding, Transform::identity(), None);
+            }
+        }
+    }
+    let mut buf = slint::SharedPixelBuffer::<slint::Rgb8Pixel>::new(w, h);
+    for (d, s) in buf.make_mut_slice().iter_mut().zip(pm.data().chunks_exact(4)) {
+        *d = slint::Rgb8Pixel { r: s[0], g: s[1], b: s[2] };
+    }
+    slint::Image::from_rgb8(buf)
+}

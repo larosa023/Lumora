@@ -82,6 +82,8 @@ pub struct Ctl {
     last_tile: Instant,
     pub frames: Arc<Mutex<HashMap<String, Vec<u8>>>>,
     pub window_visible: bool,
+    /// The stage's size (logical) and the colors its background was drawn with.
+    pub stage_bg: ((f32, f32), Option<[u8; 9]>),
     /// Minimized (or fully covered): previews and tiles stop drawing.
     pub minimized: bool,
     pub folded: std::collections::HashSet<String>,
@@ -109,6 +111,7 @@ impl Ctl {
             last_tile: Instant::now(),
             frames: Arc::new(Mutex::new(HashMap::new())),
             window_visible: true,
+            stage_bg: ((0.0, 0.0), None),
             minimized: false,
             folded: std::collections::HashSet::new(),
             followed: None,
@@ -703,6 +706,7 @@ impl Ctl {
         let Some((tint, vivid)) = self.lt.ambient(&ids) else { return };
         let ui = self.ui();
         ui.global::<Theme>().set_ambient(tint);
+        self.render_stage_bg(false);
         let s = self.core.settings();
         if s.accent_follows_lighting {
             if let Some(v) = vivid {
@@ -715,6 +719,32 @@ impl Ctl {
                 ui.global::<Theme>().set_accent(slint::Color::from_rgb_u8(f[0] as u8, f[1] as u8, f[2] as u8));
             }
         }
+    }
+
+    /// Draws the stage's background: its color, rounded corners and the
+    /// soft glow in the lighting's color. Only redrawn when the size or the
+    /// colors change noticeably.
+    pub fn render_stage_bg(&mut self, force: bool) {
+        let ui = self.ui();
+        let t = ui.global::<Theme>();
+        let (w, h) = self.stage_bg.0;
+        if w < 1.0 || h < 1.0 {
+            return;
+        }
+        let px = |c: slint::Color| [c.red(), c.green(), c.blue()];
+        let (stage, amb, bg) = (px(t.get_stage()), px(t.get_ambient()), px(t.get_bg()));
+        let key = [stage[0], stage[1], stage[2], amb[0], amb[1], amb[2], bg[0], bg[1], bg[2]];
+        if !force {
+            if let Some(old) = self.stage_bg.1 {
+                let diff: i32 = old.iter().zip(&key).map(|(a, b)| (*a as i32 - *b as i32).abs()).sum();
+                if diff < 10 {
+                    return;
+                }
+            }
+        }
+        self.stage_bg.1 = Some(key);
+        let k = ui.window().scale_factor();
+        ui.global::<App>().set_stage_bg(crate::render::stage_background((w * k) as u32, (h * k) as u32, 18.0 * k, stage, amb, bg));
     }
 
     fn render_nav_glows(&mut self) {

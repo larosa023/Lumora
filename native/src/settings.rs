@@ -180,6 +180,8 @@ pub fn apply_theme(c: &Ctl) {
     if !s.accent_follows_lighting {
         t.set_accent(crate::lighting::rgb_color(s.accent));
     }
+    // The stage background follows the theme (drawn once things settle).
+    crate::ctl::post(|c| c.render_stage_bg(true));
 }
 
 /// Saves a change to the settings and applies it everywhere.

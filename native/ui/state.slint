@@ -84,6 +84,9 @@ export global App {
 
     callback drag-window();
     callback resize-window(string);
+    // The stage's background (with its glow), and the size to draw it at.
+    in property <image> stage-bg;
+    callback stage-bg-size(length, length);
     // Edge dragging: where the press started, then where the mouse is (window coordinates).
     callback resize-start(string, length, length);
     callback resize-move(length, length);

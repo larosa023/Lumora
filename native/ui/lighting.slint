@@ -7,21 +7,24 @@ import { Icon, Badge, Btn, Chip, Switch, Slider, Segmented, SegItem, Field } fro
 // The dark rounded display case, tinted by the lights.
 export component StageFrame inherits Rectangle {
     border-radius: 18px;
-    border-width: 1px;
-    border-color: Theme.stage-line;
     background: Theme.stage;
-    clip: true;
-    Rectangle {
-        background: @radial-gradient(circle, Theme.ambient.with-alpha(0.20) 0%, Theme.ambient.with-alpha(0.0) 60%);
-        width: parent.width * 1.4;
-        height: parent.height * 1.1;
-        x: (parent.width - self.width) / 2;
-        y: parent.height * 0.45;
-    }
-    Rectangle {
-        background: @radial-gradient(circle, Theme.ambient.with-alpha(0.07) 0%, Theme.ambient.with-alpha(0.0) 70%);
+    // The ambient glow, drawn once by Lumora (a ready-made picture is far
+    // quicker to show every frame than two big gradients).
+    Image {
+        source: App.stage-bg;
+        width: parent.width;
+        height: parent.height;
+        image-fit: fill;
+        init => { App.stage-bg-size(self.width, self.height); }
+        changed width => { App.stage-bg-size(self.width, self.height); }
+        changed height => { App.stage-bg-size(self.width, self.height); }
     }
     @children
+    Rectangle {
+        border-radius: 18px;
+        border-width: 1px;
+        border-color: Theme.stage-line;
+    }
 }
 
 export component StageHead inherits HorizontalLayout {
