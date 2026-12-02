@@ -1,0 +1,53 @@
+name: Native check
+
+# Runs Lumora Native on a Windows machine and takes screenshots, to see
+# what it really looks like there (the renderers behave differently on
+# Windows).
+on:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release -p lumora-native
+      - name: Run and screenshot
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("shots/$name.png")
+          }
+          New-Item -ItemType Directory -Force shots | Out-Null
+          foreach ($mode in @('software', 'femtovg')) {
+            $env:SLINT_BACKEND = "winit-$mode"
+            $env:LUMORA_FAKE_COOLER = '1'
+            $p = Start-Process target/release/lumora-native.exe -PassThru -RedirectStandardError "shots/$mode-err.txt" -RedirectStandardOutput "shots/$mode-out.txt"
+            Start-Sleep 15
+            Shot $mode
+            $p.Refresh()
+            "$mode exited: $($p.HasExited) responding: $($p.Responding) memory: $([math]::Round($p.PrivateMemorySize64/1MB)) MB" | Tee-Object -Append shots/summary.txt
+            if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+            Start-Sleep 2
+          }
+          # The default (no SLINT_BACKEND), like a normal start.
+          Remove-Item Env:SLINT_BACKEND
+          $p = Start-Process target/release/lumora-native.exe -PassThru -RedirectStandardError "shots/default-err.txt"
+          Start-Sleep 15
+          Shot default
+          $p.Refresh()
+          "default exited: $($p.HasExited) responding: $($p.Responding) memory: $([math]::Round($p.PrivateMemorySize64/1MB)) MB" | Tee-Object -Append shots/summary.txt
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: shots
