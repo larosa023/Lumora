@@ -20,6 +20,10 @@ export component AppWindow inherits Window {
     preferred-height: 780px;
     min-width: 940px;
     min-height: 620px;
+    // Any size up to the screen (without these, the layout's own limit
+    // stopped the window growing and left a gap when maximized).
+    max-width: 100000px;
+    max-height: 100000px;
     background: Theme.bg;
     default-font-family: Theme.font;
     default-font-size: 13px;

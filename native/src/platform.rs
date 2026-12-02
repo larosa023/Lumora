@@ -134,27 +134,75 @@ pub fn show_window(c: &mut Ctl) {
     ui.window().with_winit_window(|w| w.focus_window());
 }
 
+/// Moving the window by its title bar. A second press soon after the first
+/// is a double-click: maximize or restore instead.
 pub fn drag(c: &mut Ctl) {
-    c.ui().window().with_winit_window(|w| {
-        let _ = w.drag_window();
-    });
+    thread_local!(static LAST: std::cell::Cell<Option<std::time::Instant>> = const { std::cell::Cell::new(None) });
+    let now = std::time::Instant::now();
+    let double = LAST.with(|l| l.replace(Some(now))).is_some_and(|t| now.duration_since(t).as_millis() < 450);
+    if double {
+        LAST.with(|l| l.set(None));
+        return toggle_maximize(c);
+    }
+    os_drag(c, 2 /* HTCAPTION */, None);
 }
 
 pub fn resize(c: &mut Ctl, dir: &str) {
     use winit::window::ResizeDirection as D;
-    let d = match dir {
-        "n" => D::North,
-        "s" => D::South,
-        "e" => D::East,
-        "w" => D::West,
-        "se" => D::SouthEast,
-        "sw" => D::SouthWest,
-        "ne" => D::NorthEast,
-        _ => D::NorthWest,
+    // Windows' hit-test codes for each edge.
+    let (ht, d) = match dir {
+        "n" => (12, D::North),
+        "s" => (15, D::South),
+        "e" => (11, D::East),
+        "w" => (10, D::West),
+        "se" => (17, D::SouthEast),
+        "sw" => (16, D::SouthWest),
+        "ne" => (14, D::NorthEast),
+        _ => (13, D::NorthWest),
     };
-    c.ui().window().with_winit_window(|w| {
-        let _ = w.drag_resize_window(d);
-    });
+    os_drag(c, ht, Some(d));
+}
+
+/// Hands a press on the title bar or an edge to Windows, which then moves
+/// or resizes the window. Done directly rather than through winit: winit
+/// ignores every later request if one arrives after the button is already
+/// up (a busy moment is enough), which left the window stuck in place.
+fn os_drag(c: &mut Ctl, ht: u32, dir: Option<winit::window::ResizeDirection>) {
+    #[cfg(windows)]
+    {
+        let _ = dir;
+        use windows_sys::Win32::Foundation::{HWND, POINT};
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, ReleaseCapture, VK_LBUTTON};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, PostMessageW, WM_NCLBUTTONDOWN};
+        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        c.ui().window().with_winit_window(|w| {
+            let Ok(h) = w.window_handle() else { return };
+            let RawWindowHandle::Win32(h) = h.as_raw() else { return };
+            let hwnd = h.hwnd.get() as HWND;
+            // SAFETY: plain Win32 calls on our own window.
+            unsafe {
+                // Already let go: nothing to drag.
+                if GetAsyncKeyState(VK_LBUTTON as i32) as u16 & 0x8000 == 0 {
+                    return;
+                }
+                let mut p = POINT { x: 0, y: 0 };
+                GetCursorPos(&mut p);
+                let lparam = ((p.y as u16 as u32) << 16 | p.x as u16 as u32) as isize;
+                ReleaseCapture();
+                PostMessageW(hwnd, WM_NCLBUTTONDOWN, ht as usize, lparam);
+            }
+        });
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = ht;
+        c.ui().window().with_winit_window(|w| {
+            let _ = match dir {
+                Some(d) => w.drag_resize_window(d),
+                None => w.drag_window(),
+            };
+        });
+    }
 }
 
 pub fn minimize(c: &mut Ctl) {
