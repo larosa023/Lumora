@@ -43,6 +43,8 @@ jobs:
         run: rustup target add i686-pc-windows-msvc && cargo build -p lumora-usbxpress --target i686-pc-windows-msvc
       - name: Windows unit tests
         run: cargo test -p lumora
+      - name: Lumora Native builds
+        run: cargo build -p lumora-native && cargo test -p lumora-native
 
   real-openrgb:
     continue-on-error: true

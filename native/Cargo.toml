@@ -1,7 +1,7 @@
 [package]
 name = "lumora-native"
 description = "Lumora Native: the same Lumora, drawn natively (no web view)"
-version = "0.1.0"
+version.workspace = true
 edition.workspace = true
 license.workspace = true
 build = "build.rs"
@@ -32,3 +32,4 @@ rfd = "0.15"
 
 [build-dependencies]
 slint-build = "1.19"
+winresource = "0.1"

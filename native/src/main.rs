@@ -102,6 +102,7 @@ fn main() {
     if !platform::single_instance(|| post(|c| platform::show_window(c))) {
         return;
     }
+    platform::pick_renderer();
     let ui = AppWindow::new().expect("window");
     ui.global::<App>().set_version(env!("CARGO_PKG_VERSION").into());
 
@@ -156,7 +157,7 @@ fn main() {
     }
     let start_hidden = core.settings().start_minimized || minimized;
     if !start_hidden {
-        ui.show().expect("show");
+        platform::show_or_fallback(&ui, &core);
         if st.maximized {
             ui.window().set_maximized(true);
             ui.global::<App>().set_maximized(true);

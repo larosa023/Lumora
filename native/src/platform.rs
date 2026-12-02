@@ -19,6 +19,15 @@ const INSTANCE_PORT: u16 = 6751;
 /// `true` if this is the only copy; otherwise asks the running one to show
 /// itself and returns `false`.
 pub fn single_instance(on_show: impl Fn() + Send + 'static) -> bool {
+    // Restarted to switch renderers: the old copy is on its way out.
+    if std::env::var_os("LUMORA_NATIVE_RELAUNCH").is_some() {
+        for _ in 0..50 {
+            if TcpListener::bind(("127.0.0.1", INSTANCE_PORT)).is_ok() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
     match TcpListener::bind(("127.0.0.1", INSTANCE_PORT)) {
         Ok(l) => {
             std::thread::spawn(move || {
@@ -45,10 +54,44 @@ pub fn single_instance(on_show: impl Fn() + Send + 'static) -> bool {
     }
 }
 
+/// Where Lumora Native notes that the graphics card's drawing (OpenGL)
+/// didn't work, so it draws on the CPU from then on.
+fn renderer_marker() -> std::path::PathBuf {
+    crate::core::config_dir().join("native-software-renderer")
+}
+
+/// Before the window exists: draw on the CPU if OpenGL failed before.
+pub fn pick_renderer() {
+    if std::env::var_os("SLINT_BACKEND").is_none() && renderer_marker().exists() {
+        // SAFETY: nothing else runs yet.
+        unsafe { std::env::set_var("SLINT_BACKEND", "winit-software") };
+    }
+}
+
+/// Shows the window; if the GPU drawing can't start, switches to CPU
+/// drawing and starts again.
+pub fn show_or_fallback(ui: &AppWindow, core: &Core) {
+    if let Err(e) = ui.show() {
+        eprintln!("couldn't show the window ({e}); switching to CPU drawing");
+        if std::env::var("SLINT_BACKEND").map(|b| b.contains("software")).unwrap_or(false) {
+            panic!("the window can't be shown: {e}");
+        }
+        let _ = std::fs::write(renderer_marker(), b"opengl failed\n");
+        core.shutdown();
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = std::process::Command::new(exe)
+                .args(std::env::args().skip(1))
+                .env("LUMORA_NATIVE_RELAUNCH", "1")
+                .spawn();
+        }
+        std::process::exit(0);
+    }
+}
+
 pub fn show_window(c: &mut Ctl) {
     let ui = c.ui();
     if !c.window_visible {
-        let _ = ui.show();
+        show_or_fallback(&ui, &c.core);
         c.window_visible = true;
         c.core.engine.set_preview(true);
         c.lt.drop_views();
