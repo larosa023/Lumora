@@ -84,6 +84,9 @@ export global App {
 
     callback drag-window();
     callback resize-window(string);
+    // Edge dragging: where the press started, then where the mouse is (window coordinates).
+    callback resize-start(string, length, length);
+    callback resize-move(length, length);
     callback minimize();
     callback toggle-maximize();
     callback close-window();

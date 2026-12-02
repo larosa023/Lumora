@@ -256,6 +256,8 @@ fn wire(ui: &AppWindow) {
     let a = ui.global::<App>();
     a.on_drag_window(|| with(platform::drag));
     a.on_resize_window(|dir| with(|c| platform::resize(c, &dir)));
+    a.on_resize_start(|dir, x, y| with(|c| platform::resize_start(c, &dir, x, y)));
+    a.on_resize_move(|x, y| with(|c| platform::resize_move(c, x, y)));
     a.on_minimize(|| with(platform::minimize));
     a.on_toggle_maximize(|| with(platform::toggle_maximize));
     a.on_close_window(|| with(platform::close_requested));

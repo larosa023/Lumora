@@ -71,15 +71,37 @@ export component AppWindow inherits Window {
         }
     }
 
-    // Resize handles around the frameless window.
+    // Resize handles around the frameless window: Lumora follows the
+    // mouse itself (Windows' own edge-dragging needs a window border).
     if !App.maximized: Rectangle {
-        TouchArea { x: 0; y: 0; width: 6px; height: parent.height; mouse-cursor: ew-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { App.resize-window("w"); } } }
-        TouchArea { x: parent.width - 6px; y: 0; width: 6px; height: parent.height; mouse-cursor: ew-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { App.resize-window("e"); } } }
-        TouchArea { x: 0; y: parent.height - 6px; width: parent.width; height: 6px; mouse-cursor: ns-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { App.resize-window("s"); } } }
-        TouchArea { x: 0; y: 0; width: parent.width; height: 4px; mouse-cursor: ns-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { App.resize-window("n"); } } }
-        TouchArea { x: parent.width - 12px; y: parent.height - 12px; width: 12px; height: 12px; mouse-cursor: nwse-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { App.resize-window("se"); } } }
-        TouchArea { x: 0; y: parent.height - 12px; width: 12px; height: 12px; mouse-cursor: nesw-resize; pointer-event(e) => { if (e.kind == PointerEventKind.down) { App.resize-window("sw"); } } }
+        for h in [
+            { dir: "w", x: 0, y: 0, w: 6, h: -1, cursor: 0 },
+            { dir: "e", x: -6, y: 0, w: 6, h: -1, cursor: 0 },
+            { dir: "s", x: 0, y: -6, w: -1, h: 6, cursor: 1 },
+            { dir: "n", x: 0, y: 0, w: -1, h: 4, cursor: 1 },
+            { dir: "se", x: -12, y: -12, w: 12, h: 12, cursor: 2 },
+            { dir: "sw", x: 0, y: -12, w: 12, h: 12, cursor: 3 },
+            { dir: "ne", x: -12, y: 0, w: 12, h: 6, cursor: 3 },
+            { dir: "nw", x: 0, y: 0, w: 12, h: 6, cursor: 2 },
+        ]: TouchArea {
+            x: h.x < 0 ? parent.width + h.x * 1px : h.x * 1px;
+            y: h.y < 0 ? parent.height + h.y * 1px : h.y * 1px;
+            width: h.w < 0 ? parent.width : h.w * 1px;
+            height: h.h < 0 ? parent.height : h.h * 1px;
+            mouse-cursor: h.cursor == 0 ? ew-resize : h.cursor == 1 ? ns-resize : h.cursor == 2 ? nwse-resize : nesw-resize;
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                    App.resize-start(h.dir, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                }
+            }
+            moved => {
+                if (self.pressed) {
+                    App.resize-move(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                }
+            }
+        }
     }
+
 
     if App.settings-open: SettingsSheet {
         close => {

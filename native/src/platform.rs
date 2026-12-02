@@ -163,6 +163,64 @@ pub fn resize(c: &mut Ctl, dir: &str) {
     os_drag(c, ht, Some(d));
 }
 
+/// An edge being dragged: which, where the mouse started (screen pixels) and
+/// the window's place and size then.
+struct Sizing {
+    dir: String,
+    start: (f32, f32),
+    pos: (i32, i32),
+    size: (u32, u32),
+}
+
+thread_local!(static SIZING: std::cell::RefCell<Option<Sizing>> = const { std::cell::RefCell::new(None) });
+
+/// The mouse, in screen pixels, from a point in the window.
+fn screen_point(c: &Ctl, x: f32, y: f32) -> (f32, f32) {
+    let ui = c.ui();
+    let w = ui.window();
+    let k = w.scale_factor();
+    let p = w.position();
+    (p.x as f32 + x * k, p.y as f32 + y * k)
+}
+
+pub fn resize_start(c: &mut Ctl, dir: &str, x: f32, y: f32) {
+    let ui = c.ui();
+    let w = ui.window();
+    let (p, s) = (w.position(), w.size());
+    let start = screen_point(c, x, y);
+    SIZING.with(|z| *z.borrow_mut() = Some(Sizing { dir: dir.into(), start, pos: (p.x, p.y), size: (s.width, s.height) }));
+}
+
+pub fn resize_move(c: &mut Ctl, x: f32, y: f32) {
+    let now = screen_point(c, x, y);
+    let Some((dir, start, pos, size)) = SIZING.with(|z| z.borrow().as_ref().map(|s| (s.dir.clone(), s.start, s.pos, s.size))) else { return };
+    let ui = c.ui();
+    let w = ui.window();
+    let k = w.scale_factor();
+    let (min_w, min_h) = ((940.0 * k) as i32, (620.0 * k) as i32);
+    let (dx, dy) = ((now.0 - start.0) as i32, (now.1 - start.1) as i32);
+    let (mut l, mut t) = pos;
+    let (mut r, mut b) = (pos.0 + size.0 as i32, pos.1 + size.1 as i32);
+    if dir.contains('w') {
+        l = (pos.0 + dx).min(r - min_w);
+    }
+    if dir.contains('e') {
+        r = (r + dx).max(l + min_w);
+    }
+    if dir.contains('n') {
+        t = (pos.1 + dy).min(b - min_h);
+    }
+    if dir.contains('s') {
+        b = (b + dy).max(t + min_h);
+    }
+    if (l, t) != (w.position().x, w.position().y) {
+        w.set_position(slint::PhysicalPosition::new(l, t));
+    }
+    w.set_size(slint::PhysicalSize::new((r - l) as u32, (b - t) as u32));
+    // The previews follow once the size settles.
+    c.lt.drop_views();
+}
+
 /// Hands a press on the title bar or an edge to Windows, which then moves
 /// or resizes the window. Done directly rather than through winit: winit
 /// ignores every later request if one arrives after the button is already
