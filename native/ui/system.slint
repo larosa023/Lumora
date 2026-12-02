@@ -1,0 +1,976 @@
+// The System pages: an overview, CPU / GPU / memory details, processes,
+// startup apps, services, drives & network, sensors, history and PC specs.
+
+import { Theme } from "theme.slint";
+import { Btn, Chip, Switch, Segmented, SegItem, Badge, Field, Icon } from "widgets.slint";
+import { StageFrame, StageHead } from "lighting.slint";
+import { LineChart, LegendKey, ChartData } from "charts.slint";
+import { LegendItem } from "cooling.slint";
+
+export struct KV {
+    k: string,
+    v: string,
+    // "", "warn" or "danger"
+    tone: string,
+}
+
+export struct Gauge {
+    key: string,
+    title: string,
+    hint: string,
+    value: float,
+    has-value: bool,
+    color: color,
+    label: string,
+    rows: [KV],
+    spark: string,
+    empty: string,
+}
+
+export struct Stat {
+    label: string,
+    value: string,
+    sub: string,
+    tone: string,
+}
+
+export struct StatRow {
+    items: [Stat],
+}
+
+export struct Cell {
+    text: string,
+    sub: string,
+    tone: string,
+    bold: bool,
+    // Task Manager's amber shading (0..1).
+    heat: float,
+    // A rounded status pill: "running", "stopped", "danger"…
+    pill: string,
+    // A clickable choice (services' start type).
+    choice: bool,
+}
+
+export struct Col {
+    key: string,
+    title: string,
+    num: bool,
+    w: float,
+    // "", "asc" or "desc"
+    sort: string,
+}
+
+export struct Row {
+    key: string,
+    // "row", "child" or "group"
+    kind: string,
+    cells: [Cell],
+    // First cell extras: a chevron, the program's icon (or a letter), a count.
+    chev: string,
+    has-icon: bool,
+    icon: image,
+    letter: string,
+    hue: float,
+    count: string,
+    picked: bool,
+    // Buttons at the end (services): "stop", "restart", "start".
+    actions: [SegItem],
+}
+
+export struct StartItem {
+    id: string,
+    title: string,
+    sub: string,
+    badge: string,
+    on: bool,
+    has-icon: bool,
+    icon: image,
+    letter: string,
+    hue: float,
+}
+
+export struct Vol {
+    title: string,
+    hint: string,
+    frac: float,
+    danger: bool,
+    free: string,
+}
+
+export struct Bar {
+    frac: float,
+    color: color,
+}
+
+export struct TableCard {
+    title: string,
+    note: string,
+    cols: [Col],
+    rows: [Row],
+}
+
+export struct ChartCard {
+    key: string,
+    title: string,
+    note: string,
+    legend: [LegendItem],
+    data: ChartData,
+}
+
+export struct MenuItem {
+    // "item", "label", "note" or "sep"
+    kind: string,
+    id: string,
+    value: string,
+    label: string,
+    enabled: bool,
+    indent: bool,
+}
+
+export global Sys {
+    in property <string> page;
+    in property <string> title;
+    in property <string> sub;
+    // The header button: "Copy specs", "Export CSV", "Reset min/max", "Refresh".
+    in property <string> action;
+    in property <string> action-icon;
+    callback action-clicked();
+    in-out property <length> scroll-y;
+    in property <string> empty;
+    // A banner asking for the helper (or an error).
+    in property <string> helper-text;
+    in property <string> helper-button;
+    in property <bool> helper-error;
+    callback helper-clicked();
+
+    // Overview
+    in property <[Gauge]> gauges;
+    in property <[Row]> top;
+    in property <string> top-empty;
+    in property <[KV]> net;
+    in property <[SegItem]> plans;
+    in property <string> plan;
+    in property <string> plans-note;
+    in property <string> freed;
+    in property <bool> freeing;
+    callback plan-picked(string);
+    callback free-memory();
+    callback open(string);
+
+    // CPU / GPU / memory
+    in property <[StatRow]> stat-rows;
+    in property <string> chart-title;
+    in property <ChartData> detail;
+    in property <[float]> cores;
+    in property <string> cores-note;
+    in property <bool> show-vram;
+    in property <string> vram-note;
+    in property <float> vram;
+    in property <bool> show-mem-use;
+    in property <[Bar]> mem-bars;
+    in property <[LegendItem]> mem-legend;
+
+    // Processes
+    in property <string> search;
+    in property <string> pcount;
+    in property <bool> can-end;
+    in property <[Col]> pcols;
+    in property <[Row]> procs;
+    callback search-edited(string);
+    callback sort(string);
+    callback row-clicked(string);
+    callback row-double-clicked(string);
+    callback row-menu(string, length, length);
+    callback chev-clicked(string);
+    callback end-task();
+
+    // Startup apps
+    in property <string> startup-note;
+    in property <[StartItem]> startup;
+    callback startup-switch(string, bool);
+
+    // Services
+    in property <string> svc-search;
+    in property <string> svc-filter: "all";
+    in property <string> scount;
+    in property <[Col]> scols;
+    in property <[Row]> services;
+    callback svc-search-edited(string);
+    callback svc-filter-picked(string);
+    callback svc-action(string, string);
+    callback svc-choice(string, length, length);
+
+    // Drives & network
+    in property <[Vol]> volumes;
+    in property <[TableCard]> tables;
+    in property <ChartData> netchart;
+    in property <[LegendItem]> net-legend;
+
+    // History
+    in property <string> range: "60";
+    in property <[ChartCard]> charts;
+    callback range-picked(string);
+    callback legend-toggle(string, string);
+
+    // Specs
+    in property <[KV]> specs;
+
+    // Charts
+    callback chart-hover(string, float);
+    callback plot-size(string, length, length);
+
+    // The right-click menu (processes) and the start-type menu (services).
+    in-out property <bool> menu-open;
+    in property <length> menu-x;
+    in property <length> menu-y;
+    in property <[MenuItem]> menu;
+    callback menu-picked(string, string);
+}
+
+component Hint inherits Text {
+    color: #8f8ca6;
+    font-family: Theme.font;
+    font-size: 12px;
+    wrap: word-wrap;
+}
+
+component Card inherits Rectangle {
+    in property <string> title;
+    in property <string> note;
+    border-radius: 14px;
+    background: #ffffff06;
+    border-width: 1px;
+    border-color: #ffffff0f;
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 14px;
+        padding-bottom: 16px;
+        spacing: 12px;
+        if root.title != "": HorizontalLayout {
+            spacing: 8px;
+            Text { text: root.title; color: Theme.stage-text; font-family: Theme.font; font-size: 14px; font-weight: 600; vertical-alignment: center; }
+            Text { text: root.note; color: #8f8ca6; font-family: Theme.font; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        }
+        @children
+    }
+}
+
+component Tone inherits Text {
+    in property <string> tone;
+    color: root.tone == "danger" ? #ff7b88 : root.tone == "warn" ? #ffb547 : Theme.stage-text;
+}
+
+// A ring gauge, drawn in a 100×100 box.
+component Ring inherits Rectangle {
+    in property <float> value;
+    in property <bool> has-value;
+    in property <color> tint;
+    in property <string> label;
+    width: 104px;
+    height: 104px;
+    Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        stroke: #ffffff14;
+        stroke-width: 8px;
+        commands: "M50 8 A42 42 0 1 1 49.99 8";
+    }
+    if root.has-value && root.value > 0.5: Path {
+        width: parent.width;
+        height: parent.height;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        stroke: root.tint;
+        stroke-width: 8px;
+        stroke-line-cap: round;
+        property <float> v: min(99.9, max(0, root.value));
+        property <angle> a: self.v * 3.6deg - 90deg;
+        commands: "M50 8 A42 42 0 " + (self.v > 50 ? "1" : "0") + " 1 " + (50 + 42 * cos(self.a)) + " " + (50 + 42 * sin(self.a));
+    }
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            Text { text: root.has-value ? round(root.value) : "\u{2013}"; color: Theme.stage-text; font-family: Theme.font; font-size: 24px; font-weight: 640; }
+            Text { text: "%"; color: #8f8ca6; font-family: Theme.font; font-size: 12px; vertical-alignment: bottom; }
+        }
+        Text { text: root.label; color: #8f8ca6; font-family: Theme.font; font-size: 11px; horizontal-alignment: center; }
+    }
+}
+
+component GaugeCard inherits Rectangle {
+    in property <Gauge> g;
+    border-radius: 14px;
+    background: ta.has-hover ? #ffffff0a : #ffffff06;
+    border-width: 1px;
+    border-color: ta.has-hover ? #ffffff1a : #ffffff0f;
+    ta := TouchArea { mouse-cursor: pointer; clicked => { Sys.open(root.g.key); } }
+    VerticalLayout {
+        padding: 16px;
+        spacing: 12px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: root.g.title; color: Theme.stage-text; font-family: Theme.font; font-size: 14px; font-weight: 600; }
+            Text { text: root.g.hint; color: #8f8ca6; font-family: Theme.font; font-size: 12px; horizontal-alignment: right; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
+        }
+        if root.g.empty != "": Hint { text: root.g.empty; }
+        if root.g.empty == "": HorizontalLayout {
+            spacing: 16px;
+            Ring { value: root.g.value; has-value: root.g.has-value; tint: root.g.color; label: root.g.label; }
+            VerticalLayout {
+                alignment: center;
+                spacing: 6px;
+                horizontal-stretch: 1;
+                for r in root.g.rows: HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: r.k; color: #8f8ca6; font-family: Theme.font; font-size: 12px; horizontal-stretch: 1; overflow: elide; }
+                    Tone { text: r.v; tone: r.tone; font-family: Theme.font; font-size: 12.5px; font-weight: 600; horizontal-alignment: right; }
+                }
+            }
+        }
+        if root.g.empty == "": Rectangle {
+            height: 36px;
+            init => { Sys.plot-size("spark", self.width, self.height); }
+            changed width => { Sys.plot-size("spark", self.width, self.height); }
+            Path {
+                width: parent.width;
+                height: parent.height;
+                viewbox-width: self.width / 1px;
+                viewbox-height: self.height / 1px;
+                stroke: root.g.color;
+                stroke-width: 1.6px;
+                commands: root.g.spark != "" ? root.g.spark : "M0 0";
+                visible: root.g.spark != "";
+            }
+        }
+    }
+}
+
+component StatTile inherits Rectangle {
+    in property <Stat> s;
+    border-radius: 14px;
+    background: #ffffff08;
+    border-width: 1px;
+    border-color: #ffffff0f;
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        padding-top: 14px;
+        padding-bottom: 14px;
+        spacing: 2px;
+        Text { text: root.s.label; color: #8f8ca6; font-family: Theme.font; font-size: 12px; }
+        Tone { text: root.s.value; tone: root.s.tone; font-family: Theme.font; font-size: 24px; font-weight: 640; overflow: elide; }
+        if root.s.sub != "": Text { text: root.s.sub; color: #77748e; font-family: Theme.font; font-size: 11.5px; wrap: word-wrap; }
+    }
+}
+
+component Avatar inherits Rectangle {
+    in property <bool> has-icon;
+    in property <image> icon;
+    in property <string> letter;
+    in property <float> hue;
+    width: 20px;
+    height: 20px;
+    if root.has-icon: Image { source: root.icon; width: parent.width; height: parent.height; image-fit: contain; }
+    if !root.has-icon: Rectangle {
+        border-radius: 5px;
+        background: hsv(root.hue, 0.45, 0.55);
+        Text { text: root.letter; color: white; font-family: Theme.font; font-size: 11px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+    }
+}
+
+// A table: a header (click to sort) and rows (click, double-click,
+// right-click), with heat shading and pills.
+component Table inherits VerticalLayout {
+    in property <[Col]> cols;
+    in property <[Row]> rows;
+    in property <bool> sortable;
+    in property <bool> pickable;
+    in property <string> empty;
+    callback sort(string);
+    callback clicked(string);
+    callback double-clicked(string);
+    callback menu(string, length, length);
+    callback chev(string);
+    callback action(string, string);
+    callback choice(string, length, length);
+    spacing: 0;
+    // Header
+    HorizontalLayout {
+        height: 30px;
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        for c in root.cols: Rectangle {
+            horizontal-stretch: c.w;
+            min-width: 30px;
+            HorizontalLayout {
+                alignment: c.num ? end : start;
+                spacing: 4px;
+                Text {
+                    text: c.title;
+                    color: c.sort != "" ? Theme.stage-text : #8f8ca6;
+                    font-family: Theme.font;
+                    font-size: 11.5px;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                }
+                if c.sort != "": Text { text: c.sort == "asc" ? "\u{25b4}" : "\u{25be}"; color: #8f8ca6; font-size: 10px; vertical-alignment: center; }
+            }
+            if root.sortable: TouchArea { mouse-cursor: pointer; clicked => { root.sort(c.key); } }
+        }
+    }
+    Rectangle { height: 1px; background: #ffffff0f; }
+    if root.rows.length == 0 && root.empty != "": Text {
+        text: root.empty;
+        color: #8f8ca6;
+        font-family: Theme.font;
+        font-size: 12.5px;
+        horizontal-alignment: center;
+        height: 60px;
+        vertical-alignment: center;
+    }
+    for r in root.rows: Rectangle {
+        height: r.kind == "group" ? 34px : (r.cells.length > 0 && r.cells[0].sub != "" ? 42px : 32px);
+        background: r.picked ? Theme.accent.with-alpha(0.18) : rta.has-hover && r.kind != "group" ? #ffffff08 : transparent;
+        border-radius: 6px;
+        rta := TouchArea {
+            enabled: r.kind != "group";
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
+                    root.menu(r.key, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                }
+            }
+            clicked => { root.clicked(r.key); }
+            double-clicked => { root.double-clicked(r.key); }
+        }
+        if r.kind == "group": HorizontalLayout {
+            padding-left: 10px;
+            padding-top: 10px;
+            Text { text: r.cells.length > 0 ? r.cells[0].text : ""; color: Theme.stage-text; font-family: Theme.font; font-size: 12.5px; font-weight: 600; }
+            Text { text: "  " + r.count; color: #8f8ca6; font-family: Theme.font; font-size: 12px; }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        if r.kind != "group": HorizontalLayout {
+            padding-left: 10px;
+            padding-right: 10px;
+            spacing: 10px;
+            for c[i] in r.cells: Rectangle {
+                horizontal-stretch: i < root.cols.length ? root.cols[i].w : 1;
+                min-width: 30px;
+                background: c.heat > 0.05 ? rgba(255, 181, 71, c.heat * 0.22) : transparent;
+                if i == 0: HorizontalLayout {
+                    spacing: 6px;
+                    padding-left: r.kind == "child" ? 46px : 0;
+                    if r.kind != "child" && r.chev != "-": Rectangle {
+                        width: 14px;
+                        Text { text: r.chev; color: #8f8ca6; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { mouse-cursor: pointer; clicked => { root.chev(r.key); } }
+                    }
+                    if r.kind != "child" && (r.has-icon || r.letter != ""): Avatar {
+                        y: (parent.height - self.height) / 2;
+                        has-icon: r.has-icon;
+                        icon: r.icon;
+                        letter: r.letter;
+                        hue: r.hue;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Tone { text: c.text; tone: c.tone; font-family: Theme.font; font-size: 12.5px; font-weight: c.bold ? 600 : 400; overflow: elide; }
+                            if r.count != "": Text { text: r.count; color: #8f8ca6; font-family: Theme.font; font-size: 12px; }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        if c.sub != "": Text { text: c.sub; color: #77748e; font-family: Theme.font; font-size: 11px; overflow: elide; }
+                    }
+                }
+                if i > 0 && c.pill == "" && !c.choice: VerticalLayout {
+                    alignment: center;
+                    Tone {
+                        text: c.text;
+                        tone: c.tone;
+                        font-family: Theme.font;
+                        font-size: 12.5px;
+                        font-weight: c.bold ? 600 : 400;
+                        horizontal-alignment: i < root.cols.length && root.cols[i].num ? right : left;
+                        overflow: elide;
+                    }
+                    if c.sub != "": Text { text: c.sub; color: #77748e; font-family: Theme.font; font-size: 11px; overflow: elide; }
+                }
+                if i > 0 && c.pill != "": HorizontalLayout {
+                    alignment: start;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        height: 20px;
+                        width: pt.preferred-width + 16px;
+                        border-radius: 10px;
+                        background: c.pill == "running" ? #3ddc9724 : c.pill == "danger" ? #ff5a6a29 : c.pill == "starting" || c.pill == "stopping" ? #ffb54724 : #ffffff0d;
+                        pt := Text {
+                            text: c.text;
+                            color: c.pill == "running" ? #6fe7b2 : c.pill == "danger" ? #ff9aa5 : c.pill == "starting" || c.pill == "stopping" ? #ffcf7f : #b9b6cc;
+                            font-family: Theme.font;
+                            font-size: 11px;
+                            font-weight: 600;
+                            vertical-alignment: center;
+                            horizontal-alignment: center;
+                        }
+                    }
+                }
+                if i > 0 && c.choice: HorizontalLayout {
+                    alignment: start;
+                    Rectangle {
+                        y: (parent.height - self.height) / 2;
+                        height: 26px;
+                        width: ct.preferred-width + 30px;
+                        border-radius: 7px;
+                        background: cta.has-hover ? #ffffff14 : #ffffff0a;
+                        border-width: 1px;
+                        border-color: #ffffff1a;
+                        ct := Text { x: 9px; text: c.text; color: Theme.stage-text; font-family: Theme.font; font-size: 12px; vertical-alignment: center; }
+                        Text { x: parent.width - 16px; text: "\u{25be}"; color: #8f8ca6; font-size: 10px; vertical-alignment: center; }
+                        cta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.choice(r.key, self.absolute-position.x, self.absolute-position.y + 30px); }
+                        }
+                    }
+                }
+            }
+            if r.actions.length > 0 || root.cols.length > r.cells.length: HorizontalLayout {
+                horizontal-stretch: r.cells.length < root.cols.length ? root.cols[r.cells.length].w : 0;
+                min-width: 30px;
+                spacing: 6px;
+                alignment: end;
+                for a in r.actions: Btn {
+                    y: (parent.height - self.height) / 2;
+                    text: a.label;
+                    small: true;
+                    on-stage: true;
+                    enabled: a.icon != "disabled";
+                    clicked => { root.action(r.key, a.value); }
+                }
+            }
+        }
+    }
+}
+
+component Toolbar inherits HorizontalLayout {
+    spacing: 10px;
+    height: 34px;
+}
+
+export component SystemStage inherits StageFrame {
+    VerticalLayout {
+        StageHead {
+            title: Sys.title;
+            sub: Sys.sub;
+            padding-bottom: 12px;
+            HorizontalLayout {
+                alignment: end;
+                height: 28px;
+                if Sys.action != "": Chip { text: Sys.action; icon: Sys.action-icon; clicked => { Sys.action-clicked(); } }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            clip: true;
+            Flickable {
+                x: 16px;
+                width: parent.width - 32px;
+                height: parent.height;
+                content-height: page.preferred-height;
+                content-y <=> Sys.scroll-y;
+                page := VerticalLayout {
+                    width: parent.width;
+                    padding-top: 10px;
+                    padding-bottom: 16px;
+                    spacing: 14px;
+                    if Sys.helper-text != "": Rectangle {
+                        border-radius: 10px;
+                        background: Sys.helper-error ? #ff5a6a1a : #ffb5471a;
+                        border-width: 1px;
+                        border-color: Sys.helper-error ? #ff5a6a4d : #ffb54740;
+                        height: hl.preferred-height + 20px;
+                        hl := HorizontalLayout {
+                            x: 14px;
+                            y: 10px;
+                            width: parent.width - 28px;
+                            spacing: 12px;
+                            Text { text: Sys.helper-text; color: Sys.helper-error ? #ffb3bb : #ffd79a; font-family: Theme.font; font-size: 12.5px; wrap: word-wrap; vertical-alignment: center; horizontal-stretch: 1; }
+                            if Sys.helper-button != "": Btn { text: Sys.helper-button; primary: true; small: true; y: (parent.height - self.height) / 2; clicked => { Sys.helper-clicked(); } }
+                        }
+                    }
+
+                    // ---- Overview
+                    if Sys.page == "overview": HorizontalLayout {
+                        spacing: 14px;
+                        for g in Sys.gauges: GaugeCard { g: g; width: (parent.width - 28px) / 3; }
+                    }
+                    if Sys.page == "overview": HorizontalLayout {
+                        spacing: 14px;
+                        alignment: stretch;
+                        Card {
+                            title: "Busiest apps";
+                            width: (parent.width - 14px) * 0.58;
+                            Table {
+                                cols: [{ key: "name", title: "Name", w: 3 }, { key: "cpu", title: "CPU", num: true, w: 1 }, { key: "memory", title: "Memory", num: true, w: 1 }];
+                                rows: Sys.top;
+                                empty: Sys.top-empty;
+                                clicked => { Sys.open("processes"); }
+                            }
+                            HorizontalLayout {
+                                alignment: start;
+                                Btn { text: "All processes"; small: true; on-stage: true; clicked => { Sys.open("processes"); } }
+                            }
+                        }
+                        VerticalLayout {
+                            spacing: 14px;
+                            alignment: start;
+                            Card {
+                                title: "Network";
+                                HorizontalLayout {
+                                    spacing: 16px;
+                                    for n in Sys.net: VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        spacing: 2px;
+                                        Text { text: n.k; color: #8f8ca6; font-family: Theme.font; font-size: 12px; }
+                                        Text { text: n.v; color: Theme.stage-text; font-family: Theme.font; font-size: 18px; font-weight: 640; }
+                                    }
+                                }
+                            }
+                            Card {
+                                title: "Power plan";
+                                if Sys.plans.length > 0: Segmented {
+                                    on-stage: true;
+                                    compact: true;
+                                    items: Sys.plans;
+                                    selected: Sys.plan;
+                                    picked(v) => { Sys.plan-picked(v); }
+                                }
+                                if Sys.plans-note != "": Hint { text: Sys.plans-note; }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    Btn { text: "Free up memory"; on-stage: true; enabled: !Sys.freeing; clicked => { Sys.free-memory(); } }
+                                    Hint { text: Sys.freed; vertical-alignment: center; horizontal-stretch: 1; }
+                                }
+                            }
+                        }
+                    }
+
+                    // ---- CPU / GPU / memory
+                    if Sys.page == "cpu" || Sys.page == "gpu" || Sys.page == "memory": VerticalLayout {
+                        spacing: 10px;
+                        for row in Sys.stat-rows: HorizontalLayout {
+                            spacing: 10px;
+                            for st in row.items: StatTile { s: st; width: (parent.width - 20px) / 3; }
+                        }
+                    }
+                    if (Sys.page == "cpu" || Sys.page == "gpu" || Sys.page == "memory") && Sys.stat-rows.length > 0: Card {
+                        title: Sys.chart-title;
+                        note: "last 2 minutes";
+                        LineChart {
+                            height: 200px;
+                            data: Sys.detail;
+                            hover(f) => { Sys.chart-hover("detail", f); }
+                            resized(w, h) => { Sys.plot-size("detail", w, h); }
+                        }
+                    }
+                    if Sys.page == "cpu" && Sys.cores.length > 0: Card {
+                        title: "Each core";
+                        note: Sys.cores-note;
+                        HorizontalLayout {
+                            height: 92px;
+                            spacing: 3px;
+                            for v in Sys.cores: VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 4px;
+                                Rectangle {
+                                    vertical-stretch: 1;
+                                    border-radius: 3px;
+                                    background: #ffffff0a;
+                                    Rectangle {
+                                        y: parent.height - self.height;
+                                        height: max(2px, parent.height * min(1, v / 100));
+                                        border-radius: 3px;
+                                        background: Theme.cpu;
+                                    }
+                                }
+                                Text { text: round(v); color: #8f8ca6; font-family: Theme.font; font-size: 9.5px; horizontal-alignment: center; }
+                            }
+                        }
+                    }
+                    if Sys.page == "gpu" && Sys.show-vram: Card {
+                        title: "Video memory";
+                        note: Sys.vram-note;
+                        Rectangle {
+                            height: 10px;
+                            border-radius: 5px;
+                            background: #ffffff12;
+                            clip: true;
+                            Rectangle { x: 0; width: parent.width * max(0, min(1, Sys.vram)); background: Theme.gpu; border-radius: 5px; }
+                        }
+                    }
+                    if Sys.page == "memory" && Sys.show-mem-use: Card {
+                        title: "How it\u{2019}s used";
+                        Rectangle {
+                            height: 12px;
+                            border-radius: 6px;
+                            background: #ffffff12;
+                            clip: true;
+                            HorizontalLayout {
+                                spacing: 2px;
+                                for b in Sys.mem-bars: Rectangle { width: parent.width * max(0, min(1, b.frac)); background: b.color; }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 16px;
+                            alignment: start;
+                            for k in Sys.mem-legend: HorizontalLayout {
+                                spacing: 6px;
+                                Rectangle { width: 8px; height: 8px; y: (parent.height - self.height) / 2; border-radius: 4px; background: k.color; }
+                                Text { text: k.name; color: #b9b6cc; font-family: Theme.font; font-size: 12px; }
+                                Text { text: k.value; color: Theme.stage-text; font-family: Theme.font; font-size: 12px; font-weight: 600; }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Btn { text: "Free up memory"; on-stage: true; enabled: !Sys.freeing; clicked => { Sys.free-memory(); } }
+                            Hint { text: Sys.freed; vertical-alignment: center; horizontal-stretch: 1; }
+                        }
+                    }
+
+                    // ---- Processes
+                    if Sys.page == "processes": Toolbar {
+                        Field {
+                            width: 260px;
+                            on-stage: true;
+                            placeholder: "Search processes";
+                            text: Sys.search;
+                            edited(t) => { Sys.search-edited(t); }
+                        }
+                        Text { text: Sys.pcount; color: #8f8ca6; font-family: Theme.font; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
+                        Btn { text: "End task"; on-stage: true; enabled: Sys.can-end; clicked => { Sys.end-task(); } }
+                    }
+                    if Sys.page == "processes": Table {
+                        cols: Sys.pcols;
+                        rows: Sys.procs;
+                        sortable: true;
+                        sort(k) => { Sys.sort(k); }
+                        clicked(k) => { Sys.row-clicked(k); }
+                        double-clicked(k) => { Sys.row-double-clicked(k); }
+                        menu(k, x, y) => { Sys.row-menu(k, x, y); }
+                        chev(k) => { Sys.chev-clicked(k); }
+                    }
+
+                    // ---- Startup apps
+                    if Sys.page == "startup" && Sys.startup-note != "": Hint { text: Sys.startup-note; }
+                    if Sys.page == "startup": VerticalLayout {
+                        spacing: 6px;
+                        for it in Sys.startup: Rectangle {
+                            height: 54px;
+                            border-radius: 12px;
+                            background: #ffffff06;
+                            border-width: 1px;
+                            border-color: #ffffff0f;
+                            HorizontalLayout {
+                                padding-left: 14px;
+                                padding-right: 14px;
+                                spacing: 12px;
+                                Avatar { y: (parent.height - self.height) / 2; width: 24px; height: 24px; has-icon: it.has-icon; icon: it.icon; letter: it.letter; hue: it.hue; }
+                                VerticalLayout {
+                                    alignment: center;
+                                    horizontal-stretch: 1;
+                                    spacing: 2px;
+                                    Text { text: it.title; color: Theme.stage-text; font-family: Theme.font; font-size: 13px; font-weight: 600; overflow: elide; }
+                                    Text { text: it.sub; color: #77748e; font-family: Theme.font; font-size: 11.5px; overflow: elide; }
+                                }
+                                Badge { text: it.badge; muted: true; y: (parent.height - self.height) / 2; }
+                                Switch { small: true; checked: it.on; y: (parent.height - self.height) / 2; toggled(on) => { Sys.startup-switch(it.id, on); } }
+                            }
+                        }
+                    }
+
+                    // ---- Services
+                    if Sys.page == "services": Toolbar {
+                        Field {
+                            width: 240px;
+                            on-stage: true;
+                            placeholder: "Search services";
+                            text: Sys.svc-search;
+                            edited(t) => { Sys.svc-search-edited(t); }
+                        }
+                        Segmented {
+                            width: 260px;
+                            compact: true;
+                            on-stage: true;
+                            items: [{ value: "all", label: "All" }, { value: "running", label: "Running" }, { value: "stopped", label: "Stopped" }];
+                            selected: Sys.svc-filter;
+                            picked(v) => { Sys.svc-filter-picked(v); }
+                        }
+                        Text { text: Sys.scount; color: #8f8ca6; font-family: Theme.font; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
+                    }
+                    if Sys.page == "services": Table {
+                        cols: Sys.scols;
+                        rows: Sys.services;
+                        action(k, a) => { Sys.svc-action(k, a); }
+                        choice(k, x, y) => { Sys.svc-choice(k, x, y); }
+                    }
+
+                    // ---- Drives & network
+                    if Sys.page == "storage" && Sys.volumes.length > 0: Card {
+                        title: "Drives";
+                        for v in Sys.volumes: VerticalLayout {
+                            spacing: 6px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { text: v.title; color: Theme.stage-text; font-family: Theme.font; font-size: 13px; font-weight: 600; }
+                                Text { text: v.hint; color: #8f8ca6; font-family: Theme.font; font-size: 12px; horizontal-stretch: 1; }
+                            }
+                            Rectangle {
+                                height: 8px;
+                                border-radius: 4px;
+                                background: #ffffff12;
+                                clip: true;
+                                Rectangle { x: 0; width: parent.width * max(0, min(1, v.frac)); border-radius: 4px; background: v.danger ? Theme.danger : Theme.accent; }
+                            }
+                            Text { text: v.free; color: #8f8ca6; font-family: Theme.font; font-size: 12px; }
+                        }
+                    }
+                    for t in (Sys.page == "storage" || Sys.page == "sensors" || Sys.page == "specs" || Sys.page == "memory" ? Sys.tables : []): Card {
+                        title: t.title;
+                        note: t.note;
+                        Table { cols: t.cols; rows: t.rows; }
+                    }
+                    if Sys.page == "storage": Card {
+                        title: "Network";
+                        note: "last minute";
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            for k in Sys.net-legend: LegendKey { name: k.name; dot: k.color; value: k.value; }
+                        }
+                        LineChart {
+                            height: 150px;
+                            pad-left: 64px;
+                            pad-right: 78px;
+                            data: Sys.netchart;
+                            hover(f) => { Sys.chart-hover("net", f); }
+                            resized(w, h) => { Sys.plot-size("net", w, h); }
+                        }
+                    }
+
+                    // ---- History
+                    if Sys.page == "history": Toolbar {
+                        Segmented {
+                            width: 360px;
+                            compact: true;
+                            on-stage: true;
+                            items: [{ value: "10", label: "10 min" }, { value: "60", label: "1 hour" }, { value: "360", label: "6 hours" }, { value: "1440", label: "24 hours" }];
+                            selected: Sys.range;
+                            picked(v) => { Sys.range-picked(v); }
+                        }
+                        Text { text: "A log is saved each day too (the last 30 days)."; color: #8f8ca6; font-family: Theme.font; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
+                    }
+                    for c in (Sys.page == "history" ? Sys.charts : []): Card {
+                        title: c.title;
+                        note: c.note;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            for k in c.legend: LegendKey {
+                                name: k.name;
+                                dot: k.color;
+                                value: k.value;
+                                off: k.off;
+                                clicked => { Sys.legend-toggle(c.key, k.key); }
+                            }
+                        }
+                        LineChart {
+                            height: 170px;
+                            pad-left: c.key == "network" ? 64px : 40px;
+                            pad-right: c.key == "network" ? 78px : 48px;
+                            data: c.data;
+                            hover(f) => { Sys.chart-hover(c.key, f); }
+                            resized(w, h) => { Sys.plot-size(c.key, w, h); }
+                        }
+                    }
+
+                    if Sys.empty != "": Text {
+                        text: Sys.empty;
+                        color: #8f8ca6;
+                        font-family: Theme.font;
+                        font-size: 13px;
+                        horizontal-alignment: center;
+                        height: 120px;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                    }
+
+                    // ---- Specs
+                    if Sys.page == "specs" && Sys.specs.length > 0: Card {
+                        for s in Sys.specs: HorizontalLayout {
+                            spacing: 16px;
+                            Text { width: 150px; text: s.k; color: #8f8ca6; font-family: Theme.font; font-size: 12.5px; }
+                            Text { text: s.v; color: Theme.stage-text; font-family: Theme.font; font-size: 12.5px; wrap: word-wrap; horizontal-stretch: 1; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The right-click / choice menu, drawn over everything.
+export component SysMenu inherits Rectangle {
+    width: 230px;
+    height: ml.preferred-height;
+    border-radius: 10px;
+    background: #1d1b29;
+    border-width: 1px;
+    border-color: #ffffff1a;
+    drop-shadow-blur: 24px;
+    drop-shadow-color: #00000099;
+    ml := VerticalLayout {
+        padding: 6px;
+        spacing: 1px;
+        for m in Sys.menu: Rectangle {
+            height: m.kind == "sep" ? 9px : m.kind == "note" ? nt.preferred-height + 8px : m.kind == "label" ? 24px : 30px;
+            border-radius: 6px;
+            background: m.kind == "item" && mta.has-hover && m.enabled ? #ffffff14 : transparent;
+            if m.kind == "sep": Rectangle { height: 1px; background: #ffffff14; }
+            if m.kind == "label": Text { x: 10px; text: m.label; color: #8f8ca6; font-family: Theme.font; font-size: 11.5px; font-weight: 600; vertical-alignment: center; overflow: elide; width: parent.width - 20px; }
+            nt := Text {
+                visible: m.kind == "note";
+                x: 10px;
+                width: parent.width - 20px;
+                text: m.kind == "note" ? m.label : "";
+                color: #ffcf7f;
+                font-family: Theme.font;
+                font-size: 11.5px;
+                wrap: word-wrap;
+                vertical-alignment: center;
+            }
+            if m.kind == "item": Text {
+                x: m.indent ? 22px : 10px;
+                text: m.label;
+                color: m.enabled ? Theme.stage-text : #6d6a84;
+                font-family: Theme.font;
+                font-size: 12.5px;
+                vertical-alignment: center;
+            }
+            mta := TouchArea {
+                enabled: m.kind == "item" && m.enabled;
+                mouse-cursor: pointer;
+                clicked => {
+                    Sys.menu-open = false;
+                    Sys.menu-picked(m.id, m.value);
+                }
+            }
+        }
+    }
+}

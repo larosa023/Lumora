@@ -374,7 +374,7 @@ mod imp {
     }
 }
 
-pub use imp::{launch_at_login, notify, register_hotkeys, set_launch_at_login};
+pub use imp::{launch_at_login, notify, register_hotkeys, set_launch_at_login, sync_plans};
 
 /// Opens a web page in the default browser.
 /// Asks for a picture file (blocking; call it off the UI thread).
@@ -446,7 +446,10 @@ pub fn start(ui: &AppWindow, core: Arc<Core>) {
         eprintln!("hotkeys in use elsewhere: {failed:?}");
     }
     crate::system::start_monitor(ui, core);
-    post(|c| sync_tray(c));
+    post(|c| {
+        sync_tray(c);
+        crate::system::overlay::restore(c);
+    });
 }
 
 pub fn sync_tray(c: &mut Ctl) {

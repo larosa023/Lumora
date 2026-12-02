@@ -1,0 +1,177 @@
+// The mini overlay: a small always-on-top window with the main readings and
+// the last 5 or 10 minutes of temperatures.
+
+import { Theme } from "theme.slint";
+
+export struct OvKey {
+    name: string,
+    color: color,
+    value: string,
+}
+
+export struct OvLine {
+    color: color,
+    commands: string,
+}
+
+component OvRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> a;
+    in property <string> a-tone;
+    in property <string> b;
+    in property <string> b-tone;
+    spacing: 6px;
+    height: 21px;
+    Text { width: 34px; text: root.label; color: #8f8ca6; font-family: Theme.font; font-size: 10.5px; font-weight: 600; vertical-alignment: center; }
+    Text {
+        horizontal-stretch: 1;
+        text: root.a;
+        color: root.a-tone == "hot" ? #ff7b88 : root.a-tone == "warn" ? #ffb547 : #f2f1fa;
+        font-family: Theme.font;
+        font-size: 15px;
+        font-weight: 640;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: root.b;
+        color: root.b-tone == "hot" ? #ff7b88 : root.b-tone == "warn" ? #ffb547 : #f2f1fa;
+        font-family: Theme.font;
+        font-size: 15px;
+        font-weight: 640;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+}
+
+component OvButton inherits Rectangle {
+    in property <string> commands;
+    callback clicked;
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    background: ta.has-hover ? #ffffff1a : transparent;
+    Path {
+        width: 12px;
+        height: 12px;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        stroke: ta.has-hover ? white : #8f8ca6;
+        stroke-width: 2px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        commands: root.commands;
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component OverlayWindow inherits Window {
+    title: "Lumora overlay";
+    icon: @image-url("logo.png");
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    width: 236px;
+    height: 282px;
+    default-font-family: Theme.font;
+
+    in property <bool> locked;
+    in property <string> cpu-t;
+    in property <string> cpu-t-tone;
+    in property <string> cpu-u;
+    in property <string> gpu-t;
+    in property <string> gpu-t-tone;
+    in property <string> gpu-u;
+    in property <string> ram-u;
+    in property <string> ram-u-tone;
+    in property <string> ram-g;
+    in property <string> down;
+    in property <string> up;
+    in property <[OvKey]> keys;
+    in property <[OvLine]> lines;
+    in property <string> span: "10m";
+    in property <string> ago: "10 min ago";
+    in property <string> range;
+    callback drag();
+    callback lock();
+    callback close-clicked();
+    callback span-clicked();
+    callback chart-size(length, length);
+
+    Rectangle {
+        x: 4px;
+        y: 4px;
+        width: parent.width - 8px;
+        height: parent.height - 8px;
+        border-radius: 14px;
+        background: #0c0b14d1;
+        border-width: 1px;
+        border-color: #ffffff17;
+        TouchArea {
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left && !root.locked) { root.drag(); }
+            }
+        }
+        VerticalLayout {
+            padding-left: 12px;
+            padding-right: 12px;
+            padding-top: 8px;
+            padding-bottom: 10px;
+            spacing: 5px;
+            HorizontalLayout {
+                height: 18px;
+                spacing: 6px;
+                Text { text: "Lumora"; color: #8f8ca6; font-family: Theme.font; font-size: 10.5px; vertical-alignment: center; horizontal-stretch: 1; }
+                if !root.locked: OvButton { commands: "M7 11h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2z M8 11V8a4 4 0 0 1 8 0v3"; clicked => { root.lock(); } }
+                if !root.locked: OvButton { commands: "M6 6l12 12M18 6L6 18"; clicked => { root.close-clicked(); } }
+            }
+            OvRow { label: "CPU"; a: root.cpu-t; a-tone: root.cpu-t-tone; b: root.cpu-u; }
+            OvRow { label: "GPU"; a: root.gpu-t; a-tone: root.gpu-t-tone; b: root.gpu-u; }
+            OvRow { label: "RAM"; a: root.ram-u; a-tone: root.ram-u-tone; b: root.ram-g; }
+            OvRow { label: "NET"; a: root.down; b: root.up; }
+            Rectangle { height: 1px; background: #ffffff12; }
+            HorizontalLayout {
+                height: 16px;
+                spacing: 7px;
+                for k in root.keys: HorizontalLayout {
+                    spacing: 4px;
+                    Rectangle { width: 7px; height: 7px; y: (parent.height - self.height) / 2; border-radius: 4px; background: k.color; }
+                    Text { text: k.name + " " + k.value; color: #8f8ca6; font-family: Theme.font; font-size: 9.5px; vertical-alignment: center; }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if !root.locked: Rectangle {
+                    width: st.preferred-width + 12px;
+                    border-radius: 5px;
+                    background: sta.has-hover ? #ffffff24 : #ffffff12;
+                    st := Text { text: root.span; color: sta.has-hover ? white : #8f8ca6; font-family: Theme.font; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
+                    sta := TouchArea { mouse-cursor: pointer; clicked => { root.span-clicked(); } }
+                }
+            }
+            Rectangle {
+                height: 92px;
+                init => { root.chart-size(self.width, self.height); }
+                changed width => { root.chart-size(self.width, self.height); }
+                Rectangle { y: parent.height / 2; height: 1px; background: #ffffff12; }
+                for l in root.lines: Path {
+                    width: parent.width;
+                    height: parent.height;
+                    viewbox-width: self.width / 1px;
+                    viewbox-height: self.height / 1px;
+                    stroke: l.color;
+                    stroke-width: 1.8px;
+                    stroke-line-join: round;
+                    stroke-line-cap: round;
+                    commands: l.commands != "" ? l.commands : "M0 0";
+                    visible: l.commands != "";
+                }
+            }
+            HorizontalLayout {
+                height: 12px;
+                Text { text: root.ago; color: #6f6c86; font-family: Theme.font; font-size: 9.5px; horizontal-stretch: 1; }
+                Text { text: root.range; color: #6f6c86; font-family: Theme.font; font-size: 9.5px; horizontal-alignment: center; horizontal-stretch: 1; }
+                Text { text: "now"; color: #6f6c86; font-family: Theme.font; font-size: 9.5px; horizontal-alignment: right; horizontal-stretch: 1; }
+            }
+        }
+    }
+}

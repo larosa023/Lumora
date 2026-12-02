@@ -238,18 +238,6 @@ pub fn setup_helper(c: &mut Ctl) {
     });
 }
 
-pub fn setup_cooler_access(c: &mut Ctl) {
-    c.toast("Waiting for Windows permission…");
-    let host = c.core.host.clone();
-    std::thread::spawn(move || {
-        let r = host.install_cooler_driver();
-        post(move |c| match r {
-            Ok(()) => c.toast("Done. Lumora reaches the cooler in a few seconds."),
-            Err(e) => c.toast(e),
-        });
-    });
-}
-
 // ---- Diagnostic report -------------------------------------------------------------------
 
 pub fn copy_report(c: &mut Ctl) {

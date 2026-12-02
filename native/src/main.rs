@@ -190,6 +190,7 @@ fn main() {
                 "settings" => settings::open(c),
                 "full-access" => dialogs::open_full_access(c),
                 "profiles" => {}
+                "overlay" => system::toggle_overlay(c, Some(true)),
                 w if w.starts_with("cooler") => {
                     let n: usize = w.rsplit(':').next().and_then(|n| n.parse().ok()).unwrap_or(1);
                     if let Some(r) = cooling::nav_rows(c).get(n) {

@@ -7,8 +7,10 @@ import { TitleBar, Sidebar, ProfileMenu } from "shell.slint";
 import { LightingStage, Shelf, Inspector, ColorPicker } from "lighting.slint";
 import { SettingsSheet, Dialog, Prefs, Dlg } from "settings.slint";
 import { CoolerStage, Cool } from "cooling.slint";
+import { SystemStage, SysMenu, Sys } from "system.slint";
+import { OverlayWindow } from "overlay.slint";
 
-export { Theme, App, Prefs, Dlg, Cool }
+export { Theme, App, Prefs, Dlg, Cool, Sys, OverlayWindow }
 
 export component AppWindow inherits Window {
     title: "Lumora Native";
@@ -59,6 +61,7 @@ export component AppWindow inherits Window {
                 if App.page == "lighting": LightingStage { vertical-stretch: 1; }
                 if App.page == "lighting": Shelf { }
                 if App.page == "cooler": CoolerStage { vertical-stretch: 1; }
+                if App.page == "system": SystemStage { vertical-stretch: 1; }
             }
             if App.page == "lighting": Inspector { }
         }
@@ -81,6 +84,18 @@ export component AppWindow inherits Window {
         }
     }
     if Dlg.kind != "": Dialog { }
+
+    // The System pages' menu
+    if Sys.menu-open: TouchArea {
+        clicked => { Sys.menu-open = false; }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) { Sys.menu-open = false; }
+        }
+    }
+    if Sys.menu-open: SysMenu {
+        x: min(Sys.menu-x, root.width - self.width - 8px);
+        y: min(Sys.menu-y, root.height - self.height - 8px);
+    }
 
     // Profile menu
     if root.profile-open: TouchArea {
