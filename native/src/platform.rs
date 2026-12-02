@@ -176,6 +176,17 @@ thread_local!(static SIZING: std::cell::RefCell<Option<Sizing>> = const { std::c
 
 /// The mouse, in screen pixels, from a point in the window.
 fn screen_point(c: &Ctl, x: f32, y: f32) -> (f32, f32) {
+    #[cfg(windows)]
+    {
+        let _ = (c, x, y);
+        use windows_sys::Win32::Foundation::POINT;
+        use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
+        let mut p = POINT { x: 0, y: 0 };
+        // SAFETY: a plain query.
+        unsafe { GetCursorPos(&mut p) };
+        return (p.x as f32, p.y as f32);
+    }
+    #[allow(unreachable_code)]
     let ui = c.ui();
     let w = ui.window();
     let k = w.scale_factor();
@@ -227,46 +238,26 @@ pub fn resize_move(c: &mut Ctl, x: f32, y: f32) {
     c.lt.drop_views();
 }
 
-/// Hands a press on the title bar or an edge to Windows, which then moves
-/// or resizes the window. Done directly rather than through winit: winit
-/// ignores every later request if one arrives after the button is already
-/// up (a busy moment is enough), which left the window stuck in place.
+/// Hands a press on the title bar to the system, which then moves the
+/// window. winit does the work (and tells the window the button was let go
+/// when the move ends); it's only asked while the button is still down, as
+/// a late request leaves winit refusing every later one.
 fn os_drag(c: &mut Ctl, ht: u32, dir: Option<winit::window::ResizeDirection>) {
+    let _ = ht;
     #[cfg(windows)]
     {
-        let _ = dir;
-        use windows_sys::Win32::Foundation::{HWND, POINT};
-        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, ReleaseCapture, VK_LBUTTON};
-        use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, PostMessageW, WM_NCLBUTTONDOWN};
-        use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        c.ui().window().with_winit_window(|w| {
-            let Ok(h) = w.window_handle() else { return };
-            let RawWindowHandle::Win32(h) = h.as_raw() else { return };
-            let hwnd = h.hwnd.get() as HWND;
-            // SAFETY: plain Win32 calls on our own window.
-            unsafe {
-                // Already let go: nothing to drag.
-                if GetAsyncKeyState(VK_LBUTTON as i32) as u16 & 0x8000 == 0 {
-                    return;
-                }
-                let mut p = POINT { x: 0, y: 0 };
-                GetCursorPos(&mut p);
-                let lparam = ((p.y as u16 as u32) << 16 | p.x as u16 as u32) as isize;
-                ReleaseCapture();
-                PostMessageW(hwnd, WM_NCLBUTTONDOWN, ht as usize, lparam);
-            }
-        });
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+        // SAFETY: a plain query.
+        if unsafe { GetAsyncKeyState(VK_LBUTTON as i32) } as u16 & 0x8000 == 0 {
+            return;
+        }
     }
-    #[cfg(not(windows))]
-    {
-        let _ = ht;
-        c.ui().window().with_winit_window(|w| {
-            let _ = match dir {
-                Some(d) => w.drag_resize_window(d),
-                None => w.drag_window(),
-            };
-        });
-    }
+    c.ui().window().with_winit_window(|w| {
+        let _ = match dir {
+            Some(d) => w.drag_resize_window(d),
+            None => w.drag_window(),
+        };
+    });
 }
 
 pub fn minimize(c: &mut Ctl) {
