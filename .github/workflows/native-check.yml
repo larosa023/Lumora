@@ -94,7 +94,7 @@ jobs:
             [W]::GetWindowRect($h, [ref]$r) | Out-Null; $before = "$($r.L),$($r.T),$($r.R),$($r.B)"
             Drag ($r.L + 300) ($r.T + 20) 120 60
             [W]::GetWindowRect($h, [ref]$r) | Out-Null; $moved = "$($r.L),$($r.T),$($r.R),$($r.B)"
-            Drag ($r.R - 3) ($r.T + 300) 150 0
+            Drag ($r.L + 2) ($r.T + 300) -100 0
             [W]::GetWindowRect($h, [ref]$r) | Out-Null; $sized = "$($r.L),$($r.T),$($r.R),$($r.B)"
             "drag round $round : before $before  after move $moved  after resize $sized" | Tee-Object -Append shots/summary.txt
           }
