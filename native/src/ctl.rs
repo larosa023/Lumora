@@ -639,7 +639,9 @@ impl Ctl {
                 c.lt.last.extend(fresh);
                 if drew && c.page() == "lighting" {
                     if let Some(ui) = w.upgrade() {
+                        let t0 = Instant::now();
                         c.lt.redraw(&ui);
+                        prof(0, t0);
                     }
                 }
             });
@@ -653,7 +655,9 @@ impl Ctl {
                 let dt = now.duration_since(c.last_tile).as_secs_f32().min(0.1);
                 c.last_tile = now;
                 let t = c.started.elapsed().as_secs_f32();
+                let t0 = Instant::now();
                 c.lt.animate_tiles(t, dt);
+                prof(1, t0);
             });
         });
         self.ambient_timer.start(TimerMode::Repeated, Duration::from_millis(500), || {
@@ -776,5 +780,22 @@ fn remember_recent(c: Rgb) {
     list.truncate(8);
     if let Ok(s) = serde_json::to_string(&list) {
         let _ = std::fs::write(recent_path(), s);
+    }
+}
+
+/// Time spent drawing, printed every 5 s with LUMORA_NATIVE_PROFILE set.
+fn prof(slot: usize, t0: Instant) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static ACC: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    if std::env::var_os("LUMORA_NATIVE_PROFILE").is_none() {
+        return;
+    }
+    ACC[slot].fetch_add(t0.elapsed().as_micros() as u64, Ordering::Relaxed);
+    let mut last = LAST.lock().unwrap();
+    let l = last.get_or_insert_with(Instant::now);
+    if l.elapsed() > Duration::from_secs(5) {
+        eprintln!("profile: stage {} ms, tiles {} ms per 5 s", ACC[0].swap(0, Ordering::Relaxed) / 1000, ACC[1].swap(0, Ordering::Relaxed) / 1000);
+        *l = Instant::now();
     }
 }

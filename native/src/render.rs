@@ -8,7 +8,7 @@
 use lumora_core::device::{ZoneInfo, ZoneKind};
 use lumora_core::{DeviceInfo, DeviceKind};
 use tiny_skia::{
-    BlendMode, Color, FillRule, FilterQuality, Paint, PathBuilder, Pixmap, PixmapPaint, Rect,
+    Color, FillRule, Paint, PathBuilder, Pixmap, Rect,
     Stroke, Transform,
 };
 
@@ -313,6 +313,8 @@ pub struct DeviceView {
     base: Option<Pixmap>,
     glow: Option<Pixmap>,
     pal: Palette,
+    /// The colors last drawn, so an unchanged frame isn't drawn again.
+    drawn: Vec<u8>,
 }
 
 impl DeviceView {
@@ -324,7 +326,7 @@ impl DeviceView {
         let scale = (pw / layout.w).min(ph / layout.h).max(0.01);
         let ox = (w as f32 - layout.w * scale) / 2.0;
         let oy = (h as f32 - layout.h * scale) / 2.0;
-        DeviceView { layout, width: w, height: h, scale, ox, oy, bloom, base: None, glow: None, pal }
+        DeviceView { layout, width: w, height: h, scale, ox, oy, bloom, base: None, glow: None, pal, drawn: Vec::new() }
     }
 
     pub fn size(&self) -> (u32, u32) {
@@ -428,6 +430,13 @@ impl DeviceView {
                     if let Some(r) = Rect::from_xywh(l.x + 0.08, l.y + 0.08, kw - 0.16, kh - 0.16) {
                         pm.fill_rect(r, &paint(lit), t, None);
                     }
+                } else if lum > 2 && t.sx * 0.12 < 1.5 {
+                    // Corners too small to see: a plain rectangle is far quicker.
+                    if let Some(r) = Rect::from_xywh(l.x + 0.08, l.y + 0.08, kw - 0.16, kh - 0.16) {
+                        let mut pt = paint(lit);
+                        pt.set_color_rgba8(c[0], c[1], c[2], (key_alpha * 255.0) as u8);
+                        pm.fill_rect(r, &pt, t, None);
+                    }
                 } else if lum > 2 {
                     if let Some(p) = round_rect(l.x + 0.08, l.y + 0.08, kw - 0.16, kh - 0.16, 0.12) {
                         let mut pt = paint(lit);
@@ -449,47 +458,45 @@ impl DeviceView {
         }
     }
 
+    /// Draw the next frame even if the colors are the same.
+    pub fn forget(&mut self) {
+        self.drawn.clear();
+    }
+
+    /// The frame as an image, or `None` when the colors haven't changed.
+    pub fn image_if_changed(&mut self, colors: &[u8]) -> Option<slint::Image> {
+        if !self.drawn.is_empty() && self.drawn == colors {
+            return None;
+        }
+        self.drawn.clear();
+        self.drawn.extend_from_slice(colors);
+        Some(to_image(&self.draw(colors)))
+    }
+
     /// Draws a frame. `colors` is r g b per LED.
     pub fn draw(&mut self, colors: &[u8]) -> Pixmap {
-        let mut out = Pixmap::new(self.width, self.height).expect("pixmap");
+        if self.base.is_none() {
+            self.base = Some(self.draw_base());
+        }
+        // The device body (a copy), then the glow underneath it.
+        let mut out = self.base.clone().expect("base");
         // Bloom: draw the LEDs tiny, then stretch them back up (a cheap blur).
         if self.bloom > 0.0 {
             let gw = (self.width / 10).max(1);
             let gh = (self.height / 10).max(1);
-            let glow = self.glow.get_or_insert_with(|| Pixmap::new(gw, gh).expect("pixmap"));
-            glow.fill(Color::TRANSPARENT);
+            let mut g = self.glow.take().unwrap_or_else(|| Pixmap::new(gw, gh).expect("pixmap"));
+            g.fill(Color::TRANSPARENT);
             let k = gw as f32 / self.width as f32;
             let gt = Transform::from_row(self.scale * k, 0.0, 0.0, self.scale * k, self.ox * k, self.oy * k);
-            let mut g = std::mem::replace(glow, Pixmap::new(1, 1).expect("pixmap"));
             self.draw_leds(&mut g, gt, colors, 1.0, true);
             let spread = self.width as f32 * 0.04;
-            let sx = (self.width as f32 + spread * 2.0) / gw as f32;
-            let sy = (self.height as f32 + spread * 2.0) / gh as f32;
-            let pp = PixmapPaint {
-                opacity: 0.9 * self.bloom,
-                blend_mode: BlendMode::Plus,
-                quality: FilterQuality::Bilinear,
-            };
-            out.draw_pixmap(0, 0, g.as_ref(), &pp, Transform::from_row(sx, 0.0, 0.0, sy, -spread, -spread), None);
+            add_upscaled(&mut out, &g, 0.9 * self.bloom, spread, true);
             self.glow = Some(g);
-        }
-        if self.base.is_none() {
-            self.base = Some(self.draw_base());
-        }
-        if let Some(base) = &self.base {
-            out.draw_pixmap(0, 0, base.as_ref(), &PixmapPaint::default(), Transform::identity(), None);
         }
         // Keys glow onto the gaps around them: a softer second bloom.
         if self.bloom > 0.0 && self.layout.leds.first().is_some_and(|l| l.key.is_some()) {
             if let Some(g) = &self.glow {
-                let pp = PixmapPaint {
-                    opacity: 0.35 * self.bloom,
-                    blend_mode: BlendMode::Plus,
-                    quality: FilterQuality::Bilinear,
-                };
-                let sx = self.width as f32 / g.width() as f32;
-                let sy = self.height as f32 / g.height() as f32;
-                out.draw_pixmap(0, 0, g.as_ref(), &pp, Transform::from_scale(sx, sy), None);
+                add_upscaled(&mut out, g, 0.35 * self.bloom, 0.0, false);
             }
         }
         let t = self.transform();
@@ -498,13 +505,107 @@ impl DeviceView {
     }
 }
 
+/// Adds `g` stretched over `out` (grown by `spread` px on each side), with
+/// bilinear smoothing: the glow. A tight loop, much faster than a general
+/// scaled draw, and rows with no light are skipped.
+fn add_upscaled(out: &mut Pixmap, g: &Pixmap, opacity: f32, spread: f32, under: bool) {
+    let (w, h) = (out.width() as usize, out.height() as usize);
+    let (gw, gh) = (g.width() as usize, g.height() as usize);
+    if gw == 0 || gh == 0 {
+        return;
+    }
+    let src = g.data();
+    let sx = (w as f32 + spread * 2.0) / gw as f32;
+    let sy = (h as f32 + spread * 2.0) / gh as f32;
+    let lit_row: Vec<bool> = (0..gh).map(|r| src[r * gw * 4..(r + 1) * gw * 4].chunks_exact(4).any(|p| p[3] > 0)).collect();
+    // Where each column samples from: (left, right, weight of right).
+    let cols: Vec<(usize, usize, u32)> = (0..w)
+        .map(|x| {
+            let u = ((x as f32 + 0.5 + spread) / sx - 0.5).clamp(0.0, (gw - 1) as f32);
+            let x0 = u.floor() as usize;
+            (x0, (x0 + 1).min(gw - 1), ((u - x0 as f32) * 256.0) as u32)
+        })
+        .collect();
+    let k = (opacity * 256.0) as u32;
+    let dst = out.data_mut();
+    for y in 0..h {
+        let v = ((y as f32 + 0.5 + spread) / sy - 0.5).clamp(0.0, (gh - 1) as f32);
+        let y0 = v.floor() as usize;
+        let y1 = (y0 + 1).min(gh - 1);
+        if !lit_row[y0] && !lit_row[y1] {
+            continue;
+        }
+        let fy = ((v - y0 as f32) * 256.0) as u32;
+        let (r0, r1) = (&src[y0 * gw * 4..], &src[y1 * gw * 4..]);
+        let row = &mut dst[y * w * 4..(y + 1) * w * 4];
+        for (x, &(x0, x1, fx)) in cols.iter().enumerate() {
+            let (a, b, c, d) = (&r0[x0 * 4..x0 * 4 + 4], &r0[x1 * 4..x1 * 4 + 4], &r1[x0 * 4..x0 * 4 + 4], &r1[x1 * 4..x1 * 4 + 4]);
+            if a[3] == 0 && b[3] == 0 && c[3] == 0 && d[3] == 0 {
+                continue;
+            }
+            let o = &mut row[x * 4..x * 4 + 4];
+            let (wa, wb, wc, wd) = ((256 - fx) * (256 - fy), fx * (256 - fy), (256 - fx) * fy, fx * fy);
+            // Under: only where what's already there lets it through.
+            let through = if under { 255 - o[3] as u32 } else { 255 };
+            if through == 0 {
+                continue;
+            }
+            for ch in 0..4 {
+                let v = (a[ch] as u32 * wa + b[ch] as u32 * wb + c[ch] as u32 * wc + d[ch] as u32 * wd) >> 16;
+                o[ch] = (o[ch] as u32 + ((v * k >> 8) * through / 255)).min(255) as u8;
+            }
+            // Keep it valid premultiplied color.
+            o[0] = o[0].min(o[3]);
+            o[1] = o[1].min(o[3]);
+            o[2] = o[2].min(o[3]);
+        }
+    }
+}
+
 /// Converts a premultiplied pixmap to a Slint image.
 pub fn to_image(pm: &Pixmap) -> slint::Image {
     let mut buf = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(pm.width(), pm.height());
     let dst = buf.make_mut_bytes();
-    for (d, s) in dst.chunks_exact_mut(4).zip(pm.pixels()) {
-        let c = s.demultiply();
-        d.copy_from_slice(&[c.red(), c.green(), c.blue(), c.alpha()]);
+    for (d, s) in dst.chunks_exact_mut(4).zip(pm.data().chunks_exact(4)) {
+        match s[3] {
+            0 => d.copy_from_slice(&[0, 0, 0, 0]),
+            255 => d.copy_from_slice(s),
+            a => {
+                let un = |c: u8| ((c as u32 * 255 + a as u32 / 2) / a as u32).min(255) as u8;
+                d.copy_from_slice(&[un(s[0]), un(s[1]), un(s[2]), a]);
+            }
+        }
     }
     slint::Image::from_rgba8(buf)
+}
+
+#[cfg(test)]
+mod bench {
+    use super::*;
+    #[test]
+    #[ignore]
+    fn timing() {
+        for d in lumora_core::demo::devices() {
+            let mut v = DeviceView::new(&d, 420, 170, 0.12, 0.9, Palette::for_theme("dark"));
+            let cols: Vec<u8> = (0..d.led_count * 3).map(|i| (i * 37 % 255) as u8).collect();
+            let t = std::time::Instant::now();
+            for _ in 0..100 {
+                let pm = v.draw(&cols);
+                std::hint::black_box(to_image(&pm));
+            }
+            let all = t.elapsed();
+            let t = std::time::Instant::now();
+            for _ in 0..100 {
+                let mut pm = Pixmap::new(420, 170).unwrap();
+                v.draw_leds(&mut pm, v.transform(), &cols, 0.9, false);
+            }
+            let leds = t.elapsed();
+            let t = std::time::Instant::now();
+            for _ in 0..100 {
+                let pm = Pixmap::new(420, 170).unwrap();
+                std::hint::black_box(to_image(&pm));
+            }
+            println!("{:30} total {:?}/frame, leds {:?}, to_image {:?}", d.name, all / 100, leds / 100, t.elapsed() / 100);
+        }
+    }
 }

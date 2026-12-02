@@ -299,6 +299,9 @@ impl Lighting {
         if stale {
             self.single = Some((id.to_string(), DeviceView::new(&d, pw, ph, 0.1, 1.0, self.palette)));
         }
+        if let Some((_, v)) = &mut self.single {
+            v.forget();
+        }
         self.shown = vec![id.to_string()];
         self.redraw(ui);
     }
@@ -313,7 +316,9 @@ impl Lighting {
         if let Some((id, v)) = &mut self.single {
             if self.shown.first() == Some(id) {
                 let colors = self.last.get(id.as_str()).cloned().unwrap_or_default();
-                ui.global::<App>().set_single_image(to_image(&v.draw(&colors)));
+                if let Some(img) = v.image_if_changed(&colors) {
+                    ui.global::<App>().set_single_image(img);
+                }
                 return;
             }
         }
@@ -322,8 +327,10 @@ impl Lighting {
             let id = card.id.to_string();
             if let Some((v, _)) = self.views.get_mut(&id) {
                 let colors = self.last.get(&id).cloned().unwrap_or_default();
-                card.image = to_image(&v.draw(&colors));
-                self.cards.set_row_data(i, card);
+                if let Some(img) = v.image_if_changed(&colors) {
+                    card.image = img;
+                    self.cards.set_row_data(i, card);
+                }
             }
         }
     }
