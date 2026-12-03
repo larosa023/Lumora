@@ -117,6 +117,24 @@ jobs:
           if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
           Start-Sleep 2
 
+          # Maximized: from the title bar, and when it starts maximized.
+          $env:LUMORA_NATIVE_DEBUG = "1"
+          $env:LUMORA_NATIVE_OPEN = "max"
+          $p = Start-Process target/release/lumora-native.exe -PassThru -RedirectStandardError "shots/max-err.txt"
+          Start-Sleep 12
+          Shot maximized
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          Remove-Item Env:LUMORA_NATIVE_OPEN
+          Start-Sleep 2
+          $env:LUMORA_NATIVE_START_MAX = "1"
+          $p = Start-Process target/release/lumora-native.exe -PassThru -RedirectStandardError "shots/startmax-err.txt"
+          Start-Sleep 12
+          Shot startmax
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          Remove-Item Env:LUMORA_NATIVE_START_MAX
+          Remove-Item Env:LUMORA_NATIVE_DEBUG
+          Start-Sleep 2
+
           # The tray panel.
           $env:LUMORA_NATIVE_OPEN = "tray"
           $p = Start-Process target/release/lumora-native.exe -PassThru -RedirectStandardError "shots/tray-err.txt"

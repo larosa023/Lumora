@@ -199,6 +199,8 @@ export component SettingsSheet inherits Rectangle {
                 }
             }
             Flickable {
+                // Wheel and touch scroll; a mouse drag is for what's under it.
+                mouse-drag-pan-enabled: false;
                 vertical-stretch: 1;
                 content-height: body.preferred-height;
                 body := VerticalLayout {

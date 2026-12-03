@@ -2021,6 +2021,9 @@ fn curve_press(c: &mut Ctl, ch_id: &str, fx: f32, fy: f32, w: f32, h: f32) -> i3
             best = (i as i32, dist);
         }
     }
+    if std::env::var_os("LUMORA_NATIVE_DEBUG").is_some() {
+        eprintln!("curve press {fx:.3},{fy:.3} in {w}x{h}: handle {}", best.0);
+    }
     if best.0 >= 0 {
         st(|s| {
             s.dragging = true;
@@ -2034,7 +2037,7 @@ fn curve_drag(c: &mut Ctl, ch_id: &str, i: i32, fx: f32, fy: f32, done: bool) {
     let Some(v) = selected(c) else { return };
     let editing = st(|s| s.editing.clone());
     let i = i.max(0) as usize;
-    let mut card = None;
+    let mut changed = None;
     st(|s| {
         let Some(view) = s.views.iter_mut().find(|x| x.id == v.id) else { return };
         let snapshot = view.clone();
@@ -2065,12 +2068,15 @@ fn curve_drag(c: &mut Ctl, ch_id: &str, i: i32, fx: f32, fy: f32, done: bool) {
         }
         let ch2 = ch.clone();
         let view2 = view.clone();
-        card = Some(channel_card(&view2, &ch2, &editing));
+        changed = Some((view2, ch2));
         s.dragging = !done;
         if done {
             s.held = None;
         }
     });
+    // The card is built after letting go of the state: building it reads
+    // the state too (doing that inside closed the app).
+    let card = changed.map(|(view, ch)| channel_card(&view, &ch, &editing));
     if let Some((card, fp)) = card {
         st(|s| {
             for (m, fps) in [(s.left.clone(), &mut s.left_fp), (s.right.clone(), &mut s.right_fp)] {

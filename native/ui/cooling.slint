@@ -816,6 +816,8 @@ export component CoolerStage inherits StageFrame {
             }
             clip: true;
             if Cool.mode == "page": Flickable {
+                // Wheel and touch scroll; a mouse drag is for what's under it.
+                mouse-drag-pan-enabled: false;
                 x: 16px;
                 width: parent.width - 32px;
                 height: parent.height;

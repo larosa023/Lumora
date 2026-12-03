@@ -579,6 +579,8 @@ export component SystemStage inherits StageFrame {
             vertical-stretch: 1;
             clip: true;
             Flickable {
+                // Wheel and touch scroll; a mouse drag is for what's under it.
+                mouse-drag-pan-enabled: false;
                 x: 16px;
                 width: parent.width - 32px;
                 height: parent.height;

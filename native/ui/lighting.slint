@@ -131,6 +131,8 @@ export component LightingStage inherits StageFrame {
             init => { App.stage-resized(self.width, self.height); }
 
             if !App.single && App.cards.length > 0: Flickable {
+                // Wheel and touch scroll; a mouse drag is for what's under it.
+                mouse-drag-pan-enabled: false;
                 x: 16px;
                 y: 8px;
                 width: parent.width - 32px;

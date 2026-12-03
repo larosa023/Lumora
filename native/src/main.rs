@@ -174,7 +174,7 @@ fn main() {
     let start_hidden = core.settings().start_minimized || minimized;
     if !start_hidden {
         platform::show_or_fallback(&ui, &core);
-        if st.maximized {
+        if st.maximized || std::env::var_os("LUMORA_NATIVE_START_MAX").is_some() {
             ui.window().set_maximized(true);
             ui.global::<App>().set_maximized(true);
         }
@@ -203,6 +203,19 @@ fn main() {
                     c.minimized = h;
                 });
             }
+            if std::env::var_os("LUMORA_NATIVE_DEBUG").is_some() {
+                if let winit::event::WindowEvent::Resized(s) = ev {
+                    eprintln!("main window: resized to {}x{}", s.width, s.height);
+                    // What Slint lays out to, a moment later.
+                    slint::Timer::single_shot(std::time::Duration::from_millis(500), || {
+                        with(|c| {
+                            let ui = c.ui();
+                            let s = ui.window().size();
+                            eprintln!("main window: slint size {}x{} maximized {}", s.width, s.height, ui.window().is_maximized());
+                        })
+                    });
+                }
+            }
             if let winit::event::WindowEvent::MouseInput { state: winit::event::ElementState::Pressed, button, .. } = ev {
                 match button {
                     winit::event::MouseButton::Back => with(|c| c.go_back()),
@@ -226,6 +239,7 @@ fn main() {
                 "profiles" => {}
                 "overlay" => system::toggle_overlay(c, Some(true)),
                 "tray" => tray::toggle(c, (1100, 760, 24, 24)),
+                "max" => platform::toggle_maximize(c),
                 w if w.starts_with("cooler") => {
                     let n: usize = w.rsplit(':').next().and_then(|n| n.parse().ok()).unwrap_or(1);
                     if let Some(r) = cooling::nav_rows(c).get(n) {

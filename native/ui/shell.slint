@@ -386,6 +386,8 @@ export component Sidebar inherits Rectangle {
             }
         }
         Flickable {
+            // Wheel and touch scroll; a mouse drag is for what's under it.
+            mouse-drag-pan-enabled: false;
             vertical-stretch: 1;
             content-height: list.preferred-height;
             list := VerticalLayout {
