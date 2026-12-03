@@ -320,6 +320,15 @@ pub fn fit_layout(c: &mut Ctl) {
     w.request_redraw();
 }
 
+/// Keeps the maximize button and the resize edges in step with the window.
+pub fn sync_maximized(c: &mut Ctl) {
+    let ui = c.ui();
+    let max = ui.window().is_maximized();
+    if ui.global::<App>().get_maximized() != max {
+        ui.global::<App>().set_maximized(max);
+    }
+}
+
 pub fn toggle_maximize(c: &mut Ctl) {
     let ui = c.ui();
     let max = !ui.window().is_maximized();

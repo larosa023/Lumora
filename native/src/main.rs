@@ -214,6 +214,12 @@ fn main() {
                     slint::Timer::single_shot(std::time::Duration::from_millis(ms), || with(platform::fit_layout));
                 }
             }
+            // Maximized or not as the window really is: Windows can restore
+            // it without Lumora's button (dragging the title bar, snapping),
+            // and the resize edges only exist while it isn't maximized.
+            if let winit::event::WindowEvent::Resized(_) = ev {
+                slint::Timer::single_shot(std::time::Duration::from_millis(20), || with(platform::sync_maximized));
+            }
             if std::env::var_os("LUMORA_NATIVE_DEBUG").is_some() {
                 if let winit::event::WindowEvent::Resized(s) = ev {
                     eprintln!("main window: resized to {}x{}", s.width, s.height);
