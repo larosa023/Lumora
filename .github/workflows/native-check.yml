@@ -117,7 +117,7 @@ jobs:
           [W]::ShowWindow($h, 9) | Out-Null; Start-Sleep 2
           [W]::GetWindowRect($h, [ref]$r) | Out-Null; $restored = "$($r.L),$($r.T),$($r.R),$($r.B)"
           $o = New-Object POINT; [W]::ClientToScreen($h, [ref]$o) | Out-Null
-          Drag ($o.X + 2) ($o.Y + 300) 150 0
+          Drag ($o.X + 2) ($o.Y + 300) -150 0
           [W]::GetWindowRect($h, [ref]$r) | Out-Null; $sized = "$($r.L),$($r.T),$($r.R),$($r.B)"
           "after restore : maximized $maxed  restored $restored  after resize $sized" | Tee-Object -Append shots/summary.txt
           Shot dragged
