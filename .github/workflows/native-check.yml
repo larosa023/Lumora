@@ -132,6 +132,23 @@ jobs:
           Shot startmax
           if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
           Remove-Item Env:LUMORA_NATIVE_START_MAX
+          Start-Sleep 2
+          # A layout that didn't follow the window: as it was, then put right.
+          $env:LUMORA_NATIVE_START_MAX = "1"
+          $env:LUMORA_NATIVE_OPEN = "drift"
+          $env:LUMORA_NATIVE_NOFIT = "1"
+          $p = Start-Process target/release/lumora-native.exe -PassThru -RedirectStandardError "shots/drift-err.txt"
+          Start-Sleep 12
+          Shot drift-unfixed
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          Remove-Item Env:LUMORA_NATIVE_NOFIT
+          Start-Sleep 2
+          $p = Start-Process target/release/lumora-native.exe -PassThru -RedirectStandardError "shots/fixed-err.txt"
+          Start-Sleep 12
+          Shot drift-fixed
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          Remove-Item Env:LUMORA_NATIVE_OPEN
+          Remove-Item Env:LUMORA_NATIVE_START_MAX
           Remove-Item Env:LUMORA_NATIVE_DEBUG
           Start-Sleep 2
 

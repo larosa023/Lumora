@@ -177,6 +177,9 @@ fn main() {
         if st.maximized || std::env::var_os("LUMORA_NATIVE_START_MAX").is_some() {
             ui.window().set_maximized(true);
             ui.global::<App>().set_maximized(true);
+            for ms in [300, 1200] {
+                slint::Timer::single_shot(std::time::Duration::from_millis(ms), || post(platform::fit_layout));
+            }
         }
     } else {
         with(|c| c.window_visible = false);
@@ -202,6 +205,14 @@ fn main() {
                     }
                     c.minimized = h;
                 });
+            }
+            // Every size change is checked a moment later: if the layout
+            // didn't follow the window (seen once maximized: the bottom
+            // stayed empty), it's brought up to the window's real size.
+            if matches!(ev, winit::event::WindowEvent::Resized(_) | winit::event::WindowEvent::Moved(_)) {
+                for ms in [60, 400] {
+                    slint::Timer::single_shot(std::time::Duration::from_millis(ms), || with(platform::fit_layout));
+                }
             }
             if std::env::var_os("LUMORA_NATIVE_DEBUG").is_some() {
                 if let winit::event::WindowEvent::Resized(s) = ev {
@@ -240,6 +251,13 @@ fn main() {
                 "overlay" => system::toggle_overlay(c, Some(true)),
                 "tray" => tray::toggle(c, (1100, 760, 24, 24)),
                 "max" => platform::toggle_maximize(c),
+                "drift" => {
+                    // A layout that didn't follow the window (the check puts
+                    // it right unless LUMORA_NATIVE_NOFIT is set).
+                    let ui = c.ui();
+                    let s = ui.window().size();
+                    platform::tell_size(ui.window(), s.width, s.height.saturating_sub(200));
+                }
                 w if w.starts_with("cooler") => {
                     let n: usize = w.rsplit(':').next().and_then(|n| n.parse().ok()).unwrap_or(1);
                     if let Some(r) = cooling::nav_rows(c).get(n) {

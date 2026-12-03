@@ -266,11 +266,68 @@ pub fn minimize(c: &mut Ctl) {
     c.ui().window().set_minimized(true);
 }
 
+/// The window's handle on Windows.
+#[cfg(windows)]
+pub fn hwnd(w: &slint::Window) -> Option<isize> {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    w.with_winit_window(|ww| match ww.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
+        _ => None,
+    })
+    .flatten()
+}
+
+/// Tells the layout the window is `w`×`h` (physical pixels): on Windows the
+/// same "size changed" message Windows itself sends, so nothing about the
+/// window (maximized or not) changes, only what the layout believes.
+pub fn tell_size(win: &slint::Window, w: u32, h: u32) {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, SIZE_MAXIMIZED, SIZE_RESTORED, WM_SIZE};
+        let Some(hwnd) = hwnd(win) else { return };
+        let kind = if win.is_maximized() { SIZE_MAXIMIZED } else { SIZE_RESTORED };
+        // SAFETY: a message to our own window.
+        unsafe { PostMessageW(hwnd as _, WM_SIZE, kind as usize, ((h << 16) | (w & 0xffff)) as isize) };
+    }
+    #[cfg(not(windows))]
+    {
+        let k = win.scale_factor();
+        win.dispatch_event(slint::platform::WindowEvent::Resized { size: slint::LogicalSize::new(w as f32 / k, h as f32 / k) });
+    }
+}
+
+/// Makes the layout match the window's real size, when they've drifted
+/// apart (seen once maximized: the window got bigger, the layout never
+/// heard, and the bottom stayed empty).
+pub fn fit_layout(c: &mut Ctl) {
+    if std::env::var_os("LUMORA_NATIVE_NOFIT").is_some() {
+        return;
+    }
+    let ui = c.ui();
+    let w = ui.window();
+    let Some(real) = w.with_winit_window(|ww| ww.inner_size()) else { return };
+    if real.width == 0 || real.height == 0 || w.is_minimized() {
+        return;
+    }
+    let laid = w.size();
+    if laid.width == real.width && laid.height == real.height {
+        return;
+    }
+    if std::env::var_os("LUMORA_NATIVE_DEBUG").is_some() {
+        eprintln!("main window: layout {}x{} != window {}x{}, fixing", laid.width, laid.height, real.width, real.height);
+    }
+    tell_size(w, real.width, real.height);
+    w.request_redraw();
+}
+
 pub fn toggle_maximize(c: &mut Ctl) {
     let ui = c.ui();
     let max = !ui.window().is_maximized();
     ui.window().set_maximized(max);
     ui.global::<App>().set_maximized(max);
+    for ms in [150, 600] {
+        slint::Timer::single_shot(std::time::Duration::from_millis(ms), || post(fit_layout));
+    }
     c.lt.drop_views();
 }
 
