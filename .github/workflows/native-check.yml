@@ -79,6 +79,7 @@ jobs:
             [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);
             [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
             [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+            [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
           }
           "@
           function Drag([int]$x, [int]$y, [int]$dx, [int]$dy) {
@@ -104,6 +105,21 @@ jobs:
             [W]::GetWindowRect($h, [ref]$r) | Out-Null; $sized = "$($r.L),$($r.T),$($r.R),$($r.B)"
             "drag round $round : before $before  after move $moved  after resize $sized" | Tee-Object -Append shots/summary.txt
           }
+          # Maximized with Lumora's title bar (double-click), restored by
+          # Windows itself (as dragging the title bar down or snapping does),
+          # then resized from the left edge.
+          [W]::GetWindowRect($h, [ref]$r) | Out-Null
+          $tx = $r.L + 400; $ty = $r.T + 20
+          [W]::SetCursorPos($tx, $ty); Start-Sleep -Milliseconds 300
+          [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 120
+          [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep 2
+          [W]::GetWindowRect($h, [ref]$r) | Out-Null; $maxed = "$($r.L),$($r.T),$($r.R),$($r.B)"
+          [W]::ShowWindow($h, 9) | Out-Null; Start-Sleep 2
+          [W]::GetWindowRect($h, [ref]$r) | Out-Null; $restored = "$($r.L),$($r.T),$($r.R),$($r.B)"
+          $o = New-Object POINT; [W]::ClientToScreen($h, [ref]$o) | Out-Null
+          Drag ($o.X + 2) ($o.Y + 300) 150 0
+          [W]::GetWindowRect($h, [ref]$r) | Out-Null; $sized = "$($r.L),$($r.T),$($r.R),$($r.B)"
+          "after restore : maximized $maxed  restored $restored  after resize $sized" | Tee-Object -Append shots/summary.txt
           Shot dragged
           if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
           Start-Sleep 2
