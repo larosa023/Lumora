@@ -1089,7 +1089,13 @@ impl Curve {
             area: self.area.into(),
             xticks: model(self.xticks.into_iter().map(|(f, l)| Tick { frac: f, label: l.into() }).collect()),
             yticks: model(self.yticks.into_iter().map(|(f, l)| Tick { frac: f, label: l.into() }).collect()),
-            handles: model(self.handles.into_iter().enumerate().map(|(i, (x, y))| CurveHandle { i: i as i32, x, y }).collect()),
+            handles: model(
+                self.handles
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, (x, y))| CurveHandle { i: i as i32, x, y, label: format!("{}%", ((1.0 - y) * 100.0).round() as i32).into() })
+                    .collect(),
+            ),
             has_now: self.now.is_some(),
             now_x: self.now.map(|n| n.0).unwrap_or(0.0),
             now_y: self.now.map(|n| n.1).unwrap_or(0.0),

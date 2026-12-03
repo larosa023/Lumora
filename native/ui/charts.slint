@@ -212,6 +212,8 @@ export struct CurveHandle {
     i: int,
     x: float,
     y: float,
+    // Its speed, shown by the dot ("35%").
+    label: string,
 }
 
 export struct CurveData {
@@ -327,6 +329,26 @@ export component CurveView inherits Rectangle {
             border-color: white;
             drop-shadow-blur: 6px;
             drop-shadow-color: #00000080;
+        }
+        // Each dot's speed, above it (below it near the top).
+        for h in root.data.handles: Rectangle {
+            width: hl.preferred-width + 10px;
+            height: 18px;
+            x: Math.clamp(h.x * parent.width - self.width / 2, -root.pad + 2px, parent.width + root.pad - self.width - 2px);
+            y: h.y < 0.22 ? h.y * parent.height + 12px : h.y * parent.height - 30px;
+            border-radius: 5px;
+            background: h.i == root.held ? Theme.accent : #1d1b29e6;
+            border-width: 1px;
+            border-color: #ffffff1a;
+            hl := Text {
+                text: h.label;
+                color: white;
+                font-family: Theme.font;
+                font-size: 11px;
+                font-weight: 650;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
         }
         // One area for every handle, so redrawing the handles while
         // dragging doesn't drop the drag.
