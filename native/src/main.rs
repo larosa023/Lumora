@@ -251,6 +251,7 @@ fn main() {
                 "overlay" => system::toggle_overlay(c, Some(true)),
                 "tray" => tray::toggle(c, (1100, 760, 24, 24)),
                 "max" => platform::toggle_maximize(c),
+                w if w.starts_with("page:") => c.select(&w[5..], false),
                 "drift" => {
                     // A layout that didn't follow the window (the check puts
                     // it right unless LUMORA_NATIVE_NOFIT is set).

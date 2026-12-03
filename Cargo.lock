@@ -3645,7 +3645,7 @@ checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
 
 [[package]]
 name = "lumora"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "base64 0.22.1",
  "lumora-core",
@@ -3664,7 +3664,7 @@ dependencies = [
 
 [[package]]
 name = "lumora-core"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "hidapi",
  "libloading 0.8.9",
@@ -3677,7 +3677,7 @@ dependencies = [
 
 [[package]]
 name = "lumora-native"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "base64 0.22.1",
  "dirs 6.0.0",
@@ -3701,7 +3701,7 @@ dependencies = [
 
 [[package]]
 name = "lumora-sensors"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "libloading 0.8.9",
  "lumora-core",
@@ -3710,7 +3710,7 @@ dependencies = [
 
 [[package]]
 name = "lumora-usbxpress"
-version = "0.9.12"
+version = "0.9.13"
 dependencies = [
  "lumora-core",
 ]

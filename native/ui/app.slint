@@ -58,7 +58,12 @@ export component AppWindow inherits Window {
             profile-open <=> root.profile-open;
         }
         HorizontalLayout {
-            Sidebar { }
+            // Fills whatever height the window has (a part with a height
+            // limit of its own made the whole body stop short, leaving an
+            // empty band at the bottom on tall screens).
+            vertical-stretch: 1;
+            max-height: 100000px;
+            Sidebar { max-height: 100000px; }
             VerticalLayout {
                 padding: 14px;
                 spacing: 14px;
