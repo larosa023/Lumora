@@ -54,6 +54,13 @@ fn save_pos(w: &OverlayWindow) {
     let _ = std::fs::write(pos_path(), serde_json::to_vec(&Saved { x: p.x, y: p.y, minutes }).unwrap_or_default());
 }
 
+/// Debug: presses the 5/10 minute button.
+pub fn press_span() {
+    if let Some(w) = ov(|o| o.win.as_ref().map(|w| w.clone_strong())) {
+        w.invoke_span_clicked();
+    }
+}
+
 pub fn shown() -> bool {
     ov(|o| o.win.is_some())
 }
@@ -102,11 +109,11 @@ fn open(c: &mut Ctl) {
     w.on_span_clicked(|| {
         ov(|o| o.minutes = if o.minutes == 10 { 5 } else { 10 });
         draw();
-        ov(|o| {
-            if let Some(w) = &o.win {
-                save_pos(w);
-            }
-        });
+        // Saved after letting go of the overlay's state (saving reads it
+        // too; doing that inside closed the app).
+        if let Some(w) = ov(|o| o.win.as_ref().map(|w| w.clone_strong())) {
+            save_pos(&w);
+        }
     });
     w.on_chart_size(|wd, h| {
         let differs = OV.with(|o| {

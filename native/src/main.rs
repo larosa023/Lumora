@@ -255,6 +255,13 @@ fn main() {
                 "full-access" => dialogs::open_full_access(c),
                 "profiles" => {}
                 "overlay" => system::toggle_overlay(c, Some(true)),
+                "overlay-span" => {
+                    system::toggle_overlay(c, Some(true));
+                    slint::Timer::single_shot(std::time::Duration::from_secs(2), || {
+                        system::overlay::press_span();
+                        eprintln!("overlay: span pressed");
+                    });
+                }
                 "tray" => tray::toggle(c, (1100, 760, 24, 24)),
                 "max" => platform::toggle_maximize(c),
                 w if w.starts_with("page:") => c.select(&w[5..], false),
