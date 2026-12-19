@@ -447,3 +447,167 @@ export component TrayPanel inherits Window {
         }
     }
 }
+
+// ---- The right-click menu -------------------------------------------------
+
+export struct TrayPlan {
+    id: string,
+    name: string,
+    on: bool,
+}
+
+component MenuRow inherits Rectangle {
+    in property <string> label;
+    in property <string> commands;
+    in property <bool> danger;
+    callback clicked;
+    height: 34px;
+    border-radius: 8px;
+    background: ta.pressed ? #ffffff1c : ta.has-hover ? (root.danger ? #ff5c6c24 : #ffffff12) : transparent;
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            tint: root.danger && ta.has-hover ? #ff7b88 : #b9b6cc;
+            commands: root.commands;
+        }
+        Text {
+            text: root.label;
+            color: root.danger && ta.has-hover ? #ff7b88 : #ecebf5;
+            font-family: Theme.font;
+            font-size: 12.5px;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        @children
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component TrayMenu inherits Window {
+    title: "Lumora menu";
+    icon: @image-url("logo.png");
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    width: 252px;
+    height: 12px + 40px + 3 * 36px + 10px + (root.plans.length > 0 ? 22px + root.plans.length * 32px + 10px : 0px) + 36px + 12px;
+    default-font-family: Theme.font;
+
+    in property <color> accent: #7c5cff;
+    in property <bool> lights-on: true;
+    in property <bool> overlay-on;
+    in property <[TrayPlan]> plans;
+    in property <string> status;
+    callback open-app();
+    callback toggle-lights();
+    callback overlay();
+    callback plan(string);
+    callback quit();
+
+    Rectangle {
+        x: 4px;
+        y: 4px;
+        width: parent.width - 8px;
+        height: parent.height - 8px;
+        border-radius: 12px;
+        background: #121019fa;
+        border-width: 1px;
+        border-color: #ffffff1a;
+        clip: true;
+        // A thin line of the lighting color along the top.
+        Rectangle {
+            y: 0;
+            height: 2px;
+            background: @linear-gradient(90deg, transparent 0%, root.accent 50%, transparent 100%);
+            opacity: root.lights-on ? 1 : 0.3;
+        }
+        VerticalLayout {
+            padding: 4px;
+            padding-top: 6px;
+            spacing: 2px;
+
+            HorizontalLayout {
+                height: 38px;
+                padding-left: 10px;
+                padding-right: 10px;
+                spacing: 8px;
+                Image { source: @image-url("logo.png"); width: 16px; height: 16px; y: 11px; }
+                Text { text: "Lumora"; color: #f2f1fa; font-family: Theme.font; font-size: 13px; font-weight: 700; vertical-alignment: center; }
+                Rectangle { horizontal-stretch: 1; }
+                Text { text: root.status; color: #8f8ca6; font-family: Theme.font; font-size: 11px; vertical-alignment: center; }
+            }
+
+            MenuRow {
+                label: "Open Lumora";
+                commands: "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z M3 9h18";
+                clicked => { root.open-app(); }
+            }
+            MenuRow {
+                label: "Lights";
+                commands: "M9 18h6 M10 21h4 M12 3a6 6 0 0 0-4 10.5c.8.8 1 1.5 1 2.5h6c0-1 .2-1.7 1-2.5A6 6 0 0 0 12 3z";
+                clicked => { root.toggle-lights(); }
+                Switch { y: 7px; on: root.lights-on; accent: root.accent; toggled => { root.toggle-lights(); } }
+            }
+            MenuRow {
+                label: "Mini overlay";
+                commands: "M3 5h18v14H3z M13 12h5v4h-5z";
+                clicked => { root.overlay(); }
+                Switch { y: 7px; on: root.overlay-on; accent: root.accent; toggled => { root.overlay(); } }
+            }
+
+            if root.plans.length > 0: Rectangle { height: 9px; Rectangle { y: 4px; x: 10px; width: parent.width - 20px; height: 1px; background: #ffffff12; } }
+            if root.plans.length > 0: Text {
+                height: 22px;
+                x: 14px;
+                text: "POWER PLAN";
+                color: #6f6c86;
+                font-family: Theme.font;
+                font-size: 10px;
+                font-weight: 700;
+                letter-spacing: 0.6px;
+                vertical-alignment: center;
+            }
+            for p in root.plans: Rectangle {
+                height: 30px;
+                border-radius: 8px;
+                background: pa.has-hover ? #ffffff12 : transparent;
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 10px;
+                    spacing: 10px;
+                    Rectangle {
+                        width: 14px;
+                        height: 14px;
+                        y: 8px;
+                        border-radius: 7px;
+                        border-width: 1.5px;
+                        border-color: p.on ? root.accent : #6f6c86;
+                        Rectangle { width: 6px; height: 6px; border-radius: 3px; background: root.accent; visible: p.on; }
+                    }
+                    Text {
+                        text: p.name;
+                        color: p.on ? white : #c9c7d8;
+                        font-family: Theme.font;
+                        font-size: 12px;
+                        font-weight: p.on ? 600 : 400;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+                }
+                pa := TouchArea { mouse-cursor: pointer; clicked => { root.plan(p.id); } }
+            }
+
+            Rectangle { height: 9px; Rectangle { y: 4px; x: 10px; width: parent.width - 20px; height: 1px; background: #ffffff12; } }
+            MenuRow {
+                label: "Quit Lumora";
+                danger: true;
+                commands: "M12 3v8 M7.1 6.6a7 7 0 1 0 9.8 0";
+                clicked => { root.quit(); }
+            }
+        }
+    }
+}

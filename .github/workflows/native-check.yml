@@ -168,6 +168,15 @@ jobs:
           Remove-Item Env:LUMORA_NATIVE_DEBUG
           Start-Sleep 2
 
+          # The right-click menu.
+          $env:LUMORA_NATIVE_OPEN = "menu"
+          $p = Start-Process target/release/lumora-native.exe -PassThru -RedirectStandardError "shots/menu-err.txt"
+          Start-Sleep 12
+          Shot menu
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          Remove-Item Env:LUMORA_NATIVE_OPEN
+          Start-Sleep 2
+
           # The tray panel.
           $env:LUMORA_NATIVE_OPEN = "tray"
           $p = Start-Process target/release/lumora-native.exe -PassThru -RedirectStandardError "shots/tray-err.txt"

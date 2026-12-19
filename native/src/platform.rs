@@ -430,14 +430,10 @@ fn save_geometry(ui: &AppWindow) {
 mod imp {
     use super::*;
     use std::cell::RefCell;
-    use tray_icon::menu::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
     use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
     pub struct Tray {
         pub icon: TrayIcon,
-        pub toggle: MenuItem,
-        pub overlay: MenuItem,
-        pub plans: Vec<(String, CheckMenuItem)>,
     }
 
     thread_local! {
@@ -455,55 +451,21 @@ mod imp {
     }
 
     pub fn build_tray() {
-        let menu = Menu::new();
-        let show = MenuItem::with_id("show", "Open Lumora Native", true, None);
-        let toggle = MenuItem::with_id("toggle", "Turn lights off", true, None);
-        let overlay = MenuItem::with_id("overlay", "Show overlay", true, None);
-        let plans: Vec<(String, CheckMenuItem)> = lumora_core::monitor::power::plans()
-            .into_iter()
-            .map(|p| {
-                let item = CheckMenuItem::with_id(format!("plan:{}", p.id), &p.name, true, p.active, None);
-                (p.id, item)
-            })
-            .collect();
-        let power = Submenu::with_id("power", "Power plan", !plans.is_empty());
-        for (_, i) in &plans {
-            let _ = power.append(i);
-        }
-        let quit = MenuItem::with_id("quit", "Quit", true, None);
-        let _ = menu.append_items(&[&show, &toggle, &overlay, &power, &PredefinedMenuItem::separator(), &quit]);
-        let mut b = TrayIconBuilder::new().with_tooltip("Lumora Native").with_menu(Box::new(menu)).with_menu_on_left_click(false);
+        // No Windows menu: a right click opens Lumora's own (traymenu.rs).
+        let mut b = TrayIconBuilder::new().with_tooltip("Lumora Native").with_menu_on_left_click(false);
         if let Some(i) = logo() {
             b = b.with_icon(i);
         }
         let Ok(icon) = b.build() else { return };
-        TRAY.with(|t| *t.borrow_mut() = Some(Tray { icon, toggle, overlay, plans }));
+        TRAY.with(|t| *t.borrow_mut() = Some(Tray { icon }));
 
-        MenuEvent::set_event_handler(Some(|e: MenuEvent| {
-            let id = e.id().0.clone();
-            post(move |c| match id.as_str() {
-                "show" => super::show_window(c),
-                "toggle" => {
-                    let on = !c.lt.snap.enabled;
-                    c.lt.snap.enabled = on;
-                    c.core.set_enabled(on);
-                    c.render_power();
-                    super::sync_tray(c);
-                }
-                "overlay" => crate::system::toggle_overlay(c, None),
-                "quit" => super::quit(),
-                other => {
-                    if let Some(plan) = other.strip_prefix("plan:") {
-                        let _ = lumora_core::monitor::power::set_plan(plan);
-                        sync_plans();
-                    }
-                }
-            });
-        }));
         TrayIconEvent::set_event_handler(Some(|e: TrayIconEvent| match e {
             TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, rect, .. } => {
                 let icon = (rect.position.x as i32, rect.position.y as i32, rect.size.width, rect.size.height);
-                post(move |c| crate::tray::toggle(c, icon));
+                post(move |c| {
+                    crate::traymenu::close(c);
+                    crate::tray::toggle(c, icon)
+                });
             }
             TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => {
                 post(|c| {
@@ -511,31 +473,12 @@ mod imp {
                     super::show_window(c);
                 });
             }
-            TrayIconEvent::Click { button: MouseButton::Right, button_state: MouseButtonState::Down, .. } => {
-                post(|_| sync_plans());
+            TrayIconEvent::Click { button: MouseButton::Right, button_state: MouseButtonState::Up, position, .. } => {
+                let at = (position.x as i32, position.y as i32);
+                post(move |c| crate::traymenu::open(c, at));
             }
             _ => {}
         }));
-    }
-
-    pub fn sync_plans() {
-        let plans = lumora_core::monitor::power::plans();
-        TRAY.with(|t| {
-            if let Some(t) = t.borrow().as_ref() {
-                for (id, item) in &t.plans {
-                    item.set_checked(plans.iter().any(|p| &p.id == id && p.active));
-                }
-            }
-        });
-    }
-
-    pub fn set_tray_text(lights_on: bool, overlay_shown: bool) {
-        TRAY.with(|t| {
-            if let Some(t) = t.borrow().as_ref() {
-                t.toggle.set_text(if lights_on { "Turn lights off" } else { "Turn lights on" });
-                t.overlay.set_text(if overlay_shown { "Hide overlay" } else { "Show overlay" });
-            }
-        });
     }
 
     pub fn set_tray_icon(shown: Option<(String, [u8; 3])>) {
@@ -657,8 +600,6 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
     pub fn build_tray() {}
-    pub fn sync_plans() {}
-    pub fn set_tray_text(_: bool, _: bool) {}
     pub fn set_tray_icon(_: Option<(String, [u8; 3])>) {}
     pub fn notify(title: &str, body: &str) {
         eprintln!("[notification] {title}: {body}");
@@ -674,7 +615,12 @@ mod imp {
     }
 }
 
-pub use imp::{launch_at_login, notify, register_hotkeys, set_launch_at_login, sync_plans};
+pub use imp::{launch_at_login, notify, register_hotkeys, set_launch_at_login};
+
+/// The power plan changed somewhere: the tray menu shows it, if it's open.
+pub fn sync_plans() {
+    post(crate::traymenu::refresh);
+}
 
 /// Opens a web page in the default browser.
 /// Asks for a picture file (blocking; call it off the UI thread).
@@ -752,9 +698,9 @@ pub fn start(ui: &AppWindow, core: Arc<Core>) {
     });
 }
 
+/// Lights or the overlay changed: the tray menu shows it, if it's open.
 pub fn sync_tray(c: &mut Ctl) {
-    imp::set_tray_text(c.lt.snap.enabled, crate::system::overlay_shown());
-    imp::sync_plans();
+    crate::traymenu::refresh(c);
 }
 
 pub fn set_tray_icon(shown: Option<(String, [u8; 3])>) {

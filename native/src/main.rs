@@ -21,6 +21,7 @@ mod report;
 mod settings;
 mod system;
 mod tray;
+mod traymenu;
 mod updater;
 
 use std::sync::Arc;
@@ -263,6 +264,7 @@ fn main() {
                     });
                 }
                 "tray" => tray::toggle(c, (1100, 760, 24, 24)),
+                "menu" => traymenu::open(c, (1100, 760)),
                 "max" => platform::toggle_maximize(c),
                 w if w.starts_with("page:") => c.select(&w[5..], false),
                 "drift" => {
