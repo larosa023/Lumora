@@ -170,6 +170,17 @@ jobs:
           Remove-Item Env:LUMORA_NATIVE_DEBUG
           Start-Sleep 2
 
+          # Drives & network (drive health asked straight from each disk).
+          $env:LUMORA_NATIVE_OPEN = "page:sys:storage"
+          $p = Start-Process target/release/lumora-native.exe -PassThru -RedirectStandardError "shots/storage-err.txt"
+          Start-Sleep 20
+          Shot storage
+          $p.Refresh()
+          "storage exited: $($p.HasExited) responding: $($p.Responding)" | Tee-Object -Append shots/summary.txt
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          Remove-Item Env:LUMORA_NATIVE_OPEN
+          Start-Sleep 2
+
           # The right-click menu.
           $env:LUMORA_NATIVE_OPEN = "menu"
           $p = Start-Process target/release/lumora-native.exe -PassThru -RedirectStandardError "shots/menu-err.txt"
