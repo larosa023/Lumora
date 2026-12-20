@@ -80,6 +80,8 @@ jobs:
             [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
             [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
             [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string cls, string title);
+            [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
           }
           "@
           function Drag([int]$x, [int]$y, [int]$dx, [int]$dy) {
@@ -184,6 +186,28 @@ jobs:
           Shot tray
           $p.Refresh()
           "tray exited: $($p.HasExited) responding: $($p.Responding) memory: $([math]::Round($p.PrivateMemorySize64/1MB)) MB" | Tee-Object -Append shots/summary.txt
+          if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
+          Remove-Item Env:LUMORA_NATIVE_OPEN
+          Start-Sleep 2
+
+          # The overlay, saved far off the screen (where Windows parks a
+          # minimized window): it should come back on the screen. Then
+          # minimized: it should come back by itself.
+          $cfg = Join-Path $env:APPDATA "app.lumora.rgb"
+          New-Item -ItemType Directory -Force $cfg | Out-Null
+          '{"x":-32000,"y":-32000,"minutes":10}' | Set-Content -Encoding ascii (Join-Path $cfg "native-overlay.json")
+          $env:LUMORA_NATIVE_OPEN = "overlay"
+          $p = Start-Process target/release/lumora-native.exe -PassThru -RedirectStandardError "shots/overlay-err.txt"
+          Start-Sleep 12
+          $o = [W]::FindWindow($null, "Lumora overlay")
+          $r = New-Object RECT
+          [W]::GetWindowRect($o, [ref]$r) | Out-Null
+          "overlay from off-screen: found $($o -ne [IntPtr]::Zero) at $($r.L),$($r.T),$($r.R),$($r.B)" | Tee-Object -Append shots/summary.txt
+          Shot overlay
+          [W]::ShowWindow($o, 6) | Out-Null
+          Start-Sleep 3
+          [W]::GetWindowRect($o, [ref]$r) | Out-Null
+          "overlay after minimize: minimized $([W]::IsIconic($o)) at $($r.L),$($r.T),$($r.R),$($r.B)" | Tee-Object -Append shots/summary.txt
           if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force }
           Remove-Item Env:LUMORA_NATIVE_OPEN
       # A pre-release (deleted after) holds the screenshots (easy to fetch through the API).

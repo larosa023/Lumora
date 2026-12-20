@@ -49,8 +49,19 @@ fn load_saved() -> Option<Saved> {
 }
 
 fn save_pos(w: &OverlayWindow) {
-    let p = w.window().position();
+    let mut p = w.window().position();
     let minutes = ov(|o| o.minutes);
+    // Not where Windows parks a minimized window (far off the screen): that
+    // would bring it back somewhere nobody can see it.
+    if w.window().is_minimized() || !crate::platform::on_a_screen(p.x, p.y) {
+        match load_saved() {
+            Some(s) if crate::platform::on_a_screen(s.x, s.y) => p = slint::PhysicalPosition::new(s.x, s.y),
+            _ => {
+                let _ = std::fs::remove_file(pos_path());
+                return;
+            }
+        }
+    }
     let _ = std::fs::write(pos_path(), serde_json::to_vec(&Saved { x: p.x, y: p.y, minutes }).unwrap_or_default());
 }
 
@@ -90,9 +101,21 @@ fn open(c: &mut Ctl) {
     let Ok(w) = OverlayWindow::new() else { return };
     let locked = c.core.settings().overlay.locked;
     w.set_locked(locked);
-    if let Some(s) = load_saved() {
-        w.window().set_position(slint::PhysicalPosition::new(s.x, s.y));
+    let saved = load_saved();
+    if let Some(s) = &saved {
         ov(|o| o.minutes = if s.minutes == 5 { 5 } else { 10 });
+    }
+    // Where it was, if that's still on a screen; otherwise the top right
+    // corner of the main screen.
+    match saved.filter(|s| crate::platform::on_a_screen(s.x, s.y)) {
+        Some(s) => w.window().set_position(slint::PhysicalPosition::new(s.x, s.y)),
+        None => {
+            let k = c.ui().window().scale_factor();
+            if let Some((_, t, r, _)) = crate::platform::work_area(0, 0) {
+                let x = r - (236.0 * k) as i32 - (24.0 * k) as i32;
+                w.window().set_position(slint::PhysicalPosition::new(x, t + (24.0 * k) as i32));
+            }
+        }
     }
     w.on_drag(|| {
         ov(|o| {
@@ -137,6 +160,20 @@ fn open(c: &mut Ctl) {
                 ww.set_skip_taskbar(true);
             }
             let _ = ww.set_cursor_hittest(!locked);
+        });
+        // It has no title bar to bring it back with, so it doesn't stay
+        // minimized (Win+D or "show desktop" can minimize it).
+        w.window().on_winit_window_event(|_, ev| {
+            if let slint::winit_030::winit::event::WindowEvent::Resized(s) = ev {
+                if s.width == 0 || s.height == 0 {
+                    slint::Timer::single_shot(std::time::Duration::from_millis(300), || {
+                        if let Some(w) = ov(|o| o.win.as_ref().map(|w| w.clone_strong())) {
+                            w.window().set_minimized(false);
+                        }
+                    });
+                }
+            }
+            slint::winit_030::EventResult::Propagate
         });
     }
     // Fill the chart from the history.
