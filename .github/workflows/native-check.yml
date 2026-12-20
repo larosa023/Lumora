@@ -199,7 +199,7 @@ jobs:
           $env:LUMORA_NATIVE_OPEN = "overlay"
           $p = Start-Process target/release/lumora-native.exe -PassThru -RedirectStandardError "shots/overlay-err.txt"
           Start-Sleep 12
-          $o = [W]::FindWindow($null, "Lumora overlay")
+          $o = [W]::FindWindow([NullString]::Value, "Lumora overlay")
           $r = New-Object RECT
           [W]::GetWindowRect($o, [ref]$r) | Out-Null
           "overlay from off-screen: found $($o -ne [IntPtr]::Zero) at $($r.L),$($r.T),$($r.R),$($r.B)" | Tee-Object -Append shots/summary.txt
