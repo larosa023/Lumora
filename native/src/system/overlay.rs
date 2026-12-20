@@ -33,6 +33,8 @@ fn ov<R>(f: impl FnOnce(&mut Ov) -> R) -> R {
     OV.with(|o| f(&mut o.borrow_mut()))
 }
 
+thread_local!(static UNMIN: std::cell::RefCell<Option<slint::Timer>> = const { std::cell::RefCell::new(None) });
+
 fn pos_path() -> std::path::PathBuf {
     crate::core::config_dir().join("native-overlay.json")
 }
@@ -162,19 +164,16 @@ fn open(c: &mut Ctl) {
             let _ = ww.set_cursor_hittest(!locked);
         });
         // It has no title bar to bring it back with, so it doesn't stay
-        // minimized (Win+D or "show desktop" can minimize it).
-        w.window().on_winit_window_event(|_, ev| {
-            if let slint::winit_030::winit::event::WindowEvent::Resized(s) = ev {
-                if s.width == 0 || s.height == 0 {
-                    slint::Timer::single_shot(std::time::Duration::from_millis(300), || {
-                        if let Some(w) = ov(|o| o.win.as_ref().map(|w| w.clone_strong())) {
-                            w.window().set_minimized(false);
-                        }
-                    });
+        // minimized ("show desktop" or Win+D can minimize it).
+        let t = slint::Timer::default();
+        t.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(1), || {
+            if let Some(w) = ov(|o| o.win.as_ref().map(|w| w.clone_strong())) {
+                if w.window().is_minimized() {
+                    w.window().set_minimized(false);
                 }
             }
-            slint::winit_030::EventResult::Propagate
         });
+        UNMIN.with(|u| *u.borrow_mut() = Some(t));
     }
     // Fill the chart from the history.
     let hist = c.core.monitor.history.lock().unwrap().range(now_ms().saturating_sub(10 * 60_000), 720);
@@ -193,6 +192,7 @@ fn open(c: &mut Ctl) {
 }
 
 fn close(c: &mut Ctl) {
+    UNMIN.with(|u| u.borrow_mut().take());
     if let Some(w) = ov(|o| o.win.take()) {
         save_pos(&w);
         let _ = w.hide();
